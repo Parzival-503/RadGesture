@@ -188,37 +188,44 @@
             {
               "name": "MPR",
               "icon": "view_in_ar",
-              "action": "helper:lib:PACS_MPR"
+              "action": "helper:lib:PACS_MPR",
+              "stay": true
             },
             {
               "name": "Thick slab",
               "icon": "ti:stack-2",
-              "action": "helper:lib:PACS_Thick_Slab"
+              "action": "helper:lib:PACS_Thick_Slab",
+              "stay": true
             },
             {
               "name": "Slab off",
               "icon": "ti:minus",
-              "action": "helper:lib:PACS_Slab_Off"
+              "action": "helper:lib:PACS_Slab_Off",
+              "stay": true
             },
             {
               "name": "Invert",
               "icon": "invert_colors",
-              "action": "helper:lib:PACS_Invert"
+              "action": "helper:lib:PACS_Invert",
+              "stay": true
             },
             {
               "name": "Enhance",
               "icon": "wand_stars",
-              "action": "helper:lib:PACS_Enhance"
+              "action": "helper:lib:PACS_Enhance",
+              "stay": true
             },
             {
               "name": "Sharpen",
               "icon": "filter_center_focus",
-              "action": "helper:lib:PACS_Sharpen"
+              "action": "helper:lib:PACS_Sharpen",
+              "stay": true
             },
             {
               "name": "Reset",
               "icon": "restart_alt",
-              "action": "helper:lib:PACS_Reset"
+              "action": "helper:lib:PACS_Reset",
+              "stay": true
             }
           ]
         },

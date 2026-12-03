@@ -597,3 +597,19 @@ test('an old PowerScribe smaller ring on the PACS ring gives its place to Show r
   assert.strictEqual(m2.categories[0].items.filter((x) => x.action === 'helper:lib:PACS_Show_Report').length, 1);
   assert.ok(!m2.categories[0].items.some((x) => x.name === 'PowerScribe'));
 });
+
+test('PACS > Image keeps the ring open after each tool, in the shipped rings and saved ones, once', () => {
+  const { migrate } = require('../src/main/settings-store');
+  const def = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'default-menu.json'), 'utf8'));
+  const img = def.categories.find((c) => c.id === 'pacs').items.find((x) => x.name === 'Image');
+  assert.ok(img.items.length === 7 && img.items.every((x) => x.stay === true), img.items.map((x) => x.name + ':' + x.stay).join(', '));
+  const m = { migrated: ['pacs-image'], categories: [{ id: 'pacs', name: 'PACS', items: [
+    { name: 'Image', icon: 'tune', items: [{ name: 'MPR', action: 'helper:lib:PACS_MPR' }, { name: 'Invert', action: 'helper:lib:PACS_Invert', stay: false }, { name: 'Mine', action: 'helper:keys:x' }] },
+    { name: 'Insert priors', action: 'helper:lib:PACS_Insert_Priors' },
+  ] }] };
+  migrate(m, { functions: [] });
+  const items = m.categories[0].items;
+  assert.deepStrictEqual(items[0].items.map((x) => x.stay), [true, true, true]);
+  assert.strictEqual(items[1].stay, undefined, 'only the Image ring');
+  assert.ok(m.migrated.includes('image-keep-open'));
+});

@@ -1087,6 +1087,13 @@ async function waitFor(fn, ms, step = 200) {
         return (await labels()).join('|') === 'MPR|Thick slab|Slab off|Invert|Enhance|Sharpen|Reset';
       })(), (await labels()).join('|'));
       await ringPage.screenshot({ path: path.join(SHOTS, 'ring-image.png') });
+      // Every Image tool keeps the ring open, like previous / next.
+      const invClicked = await clickNamed('Invert');
+      await sleep(500);
+      const invOpen = await ringPage.evaluate(() => !!window.RGRing.state());
+      const invRan = await ranNav('PACS_Invert');
+      const stillImage = (await labels()).includes('Sharpen');
+      check('Invert in the Image ring runs and the ring stays open on the Image tools', invClicked && invOpen && invRan && stillImage, `clicked=${invClicked} open=${invOpen} ran=${invRan} labels=${(await labels()).join('|')}`);
     }
     await ringPage.evaluate(() => window.RGRing.clear());
     await app.evaluate(({}) => global.__rg && true);

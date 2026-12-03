@@ -696,6 +696,17 @@ function migrate(m, lib) {
     done.push('pacs-show-report');
     changed = true;
   }
+  if (!done.includes('image-keep-open')) {
+    // PACS > Image (MPR, slab, invert, enhance, sharpen, reset): tools tried
+    // one after another, so the ring stays open after each, like previous /
+    // next. Every direction in that smaller ring.
+    const IMG = /^helper:lib:PACS_(MPR|Thick_Slab|Slab_Off|Invert|Enhance|Sharpen|Reset)$/;
+    const pacs = m.categories.find((c) => c.id === 'pacs');
+    const ring = pacs && (pacs.items || []).find((it) => Array.isArray(it.items) && (/^image$/i.test(String(it.name || '').trim()) || it.items.some((x) => IMG.test(x.action || ''))));
+    if (ring) ring.items.forEach((it) => { if (!Array.isArray(it.items) && it.action) it.stay = true; });
+    done.push('image-keep-open');
+    changed = true;
+  }
   if (changed) m.migrated = done;
   return changed;
 }

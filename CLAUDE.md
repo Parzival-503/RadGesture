@@ -661,6 +661,11 @@ ring open after using it" switch in the ring editor. **The ring's preload
 (`src/preload.js`) forwards only the fields it names**: `stay` was dropped
 there at first, so the e2e clicks PACS > Layout > Next layout for real.
 
+`image-keep-open` (owner, 2026-12-03): every tool in PACS > Image (MPR,
+Thick slab, Slab off, Invert, Enhance, Sharpen, Reset) has `stay: true`,
+so the ring stays open after each, like Key images & exams; the step sets
+it on every direction of a saved Image ring.
+
 `crosshair-link-icons-2` (owner, 2026-10-27): the Crosshair & link ring
 keeps its bullseye `my_location`; inside, Crosshair is a plus `ti:plus`,
 Link priors a chain `ti:link`, Pinpoint the bullseye.
