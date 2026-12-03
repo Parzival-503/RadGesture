@@ -622,6 +622,12 @@ pair (skip, fast, tab). `orthogonal-ruler`: Orthogonal measures two
 distances at 90 degrees, so its icon is Tabler's L-shaped `ti:ruler` (the owner
 saw four squares: the first builds shipped `grid`); shipped icons for it
 (grid, grid_view, view_in_ar, square_foot) are replaced.
+`pacs-show-report` (owner, 2026-12-03): his saved PACS ring still had a
+"PowerScribe" smaller ring holding only his own Lung screening 2 (a My
+function, never in this repo): `pacs-no-fields` kept it because something
+was left in it, so it held the PACS ring's last place and Show report (P)
+never arrived. Show report now takes that place; what was in the ring
+stays in Functions.
 `pacs-no-fields` (owner, 2026-10-26): Previous / Next field are PowerScribe
 keys, not PACS tools, so the PACS ring's PowerScribe smaller ring is gone;
 both stay library functions on their shortcuts (his mouse sends them).

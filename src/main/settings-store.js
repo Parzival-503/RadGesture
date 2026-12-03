@@ -677,6 +677,25 @@ function migrate(m, lib) {
     done.push('calculators');
     changed = true;
   }
+  if (!done.includes('pacs-show-report')) {
+    // An old "PowerScribe" smaller ring on the PACS ring (its field buttons
+    // already gone) kept the ring's last place, so Show report could not be
+    // added there. Show report takes that place; whatever was left in the
+    // smaller ring comes off the PACS ring (functions stay in Settings >
+    // Functions and can be put on any ring).
+    const pacs = m.categories.find((c) => c.id === 'pacs');
+    if (pacs) {
+      const isPs = (it) => Array.isArray(it.items) && /^powerscribe$/i.test(String(it.name || '').trim());
+      const has = (items) => (items || []).some((it) => it.action === 'helper:lib:PACS_Show_Report' || (Array.isArray(it.items) && has(it.items)));
+      const at = (pacs.items || []).findIndex(isPs);
+      if (at >= 0) {
+        if (has(pacs.items)) pacs.items.splice(at, 1);
+        else pacs.items.splice(at, 1, { name: 'Show report', icon: 'description', action: 'helper:lib:PACS_Show_Report' });
+      }
+    }
+    done.push('pacs-show-report');
+    changed = true;
+  }
   if (changed) m.migrated = done;
   return changed;
 }

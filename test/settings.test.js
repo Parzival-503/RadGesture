@@ -294,7 +294,7 @@ test('rings saved with "back" beside "play" get matching previous/next icons, on
   const ps = sub(m, 'PowerScribe');
   ps.find((i) => i.action === 'helper:lib:PS_PrevField').icon = 'arrow_back';
   ps.find((i) => i.action === 'helper:lib:PS_NextField').icon = 'play';
-  m.migrated = ['orthogonal-in-measure', 'no-paste-indication', 'library', 'chart-bin', 'reference-library', 'reference-library-title', 'pacs-first', 'no-lung', 'nav-names', 'ai-settings', 'layout-grid', 'layout-grid-three', 'pacs-no-fields'];
+  m.migrated = ['orthogonal-in-measure', 'no-paste-indication', 'library', 'chart-bin', 'reference-library', 'reference-library-title', 'pacs-first', 'no-lung', 'nav-names', 'ai-settings', 'layout-grid', 'layout-grid-three', 'pacs-no-fields', 'pacs-show-report'];
   fs.writeFileSync(path.join(dir, 'menu.json'), JSON.stringify(m));
   const got = store.readMenu();
   const icon = (n, name) => sub(got, n).find((i) => i.name === name).icon;
@@ -366,7 +366,7 @@ test('the field keys leave the PACS ring, keeping what the person added there, o
   const m = withPS(JSON.parse(fs.readFileSync(def, 'utf8')));
   const ps = (menu) => menu.categories.find((c) => c.id === 'pacs').items.find((i) => i.name === 'PowerScribe');
   ps(m).items.push({ name: 'Sign', icon: 'draw', action: 'helper:keys:{F12}' });
-  m.migrated = ['orthogonal-in-measure', 'no-paste-indication', 'library', 'chart-bin', 'reference-library', 'reference-library-title', 'pacs-first', 'no-lung', 'nav-names', 'ai-settings', 'layout-grid', 'layout-grid-three', 'nav-pairs', 'orthogonal-ruler', 'openevidence-search'];
+  m.migrated = ['orthogonal-in-measure', 'no-paste-indication', 'library', 'chart-bin', 'reference-library', 'reference-library-title', 'pacs-first', 'no-lung', 'nav-names', 'ai-settings', 'layout-grid', 'layout-grid-three', 'nav-pairs', 'orthogonal-ruler', 'openevidence-search', 'pacs-show-report'];
   fs.writeFileSync(path.join(dir, 'menu.json'), JSON.stringify(m));
   assert.deepStrictEqual(ps(store.readMenu()).items.map((i) => i.name), ['Sign']);
   const lib = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'library.json'), 'utf8'));
@@ -572,4 +572,28 @@ test('every window / level preset gets the same outlined organ style, also after
   migrate(afterEmoji, { functions: [] });
   assert.deepStrictEqual(afterEmoji.categories[0].items[0].items.map((x) => x.icon), want);
   assert.ok(afterEmoji.migrated.includes('organ-same-style'));
+});
+
+test('an old PowerScribe smaller ring on the PACS ring gives its place to Show report, once', () => {
+  const { migrate } = require('../src/main/settings-store');
+  const mk = () => ({ migrated: [], categories: [{ id: 'pacs', name: 'PACS', items: [
+    { name: 'Window / level', items: [{ name: 'Lung', icon: 'pulmonology', action: 'helper:lib:PACS_WL_Lung' }] },
+    { name: 'Insert priors', icon: 'history', action: 'helper:lib:PACS_Insert_Priors' },
+    { name: 'PowerScribe', icon: 'mic', items: [{ name: 'Lung screening 2', icon: 'pulmonology', action: 'helper:lib:mylungscreen' }] },
+  ] }] });
+  const m = mk();
+  m.migrated = ['pacs-image'];
+  migrate(m, { functions: [] });
+  const names = m.categories[0].items.map((x) => x.name);
+  assert.deepStrictEqual(names, ['Window / level', 'Insert priors', 'Show report']);
+  assert.ok(!JSON.stringify(m).includes('mylungscreen'));
+  assert.strictEqual(m.categories[0].items.at(-1).action, 'helper:lib:PACS_Show_Report');
+  assert.ok(m.migrated.includes('pacs-show-report'));
+  // Show report already there: the old ring just goes.
+  const m2 = mk();
+  m2.migrated = ['pacs-image'];
+  m2.categories[0].items.splice(1, 0, { name: 'Show report', icon: 'description', action: 'helper:lib:PACS_Show_Report' });
+  migrate(m2, { functions: [] });
+  assert.strictEqual(m2.categories[0].items.filter((x) => x.action === 'helper:lib:PACS_Show_Report').length, 1);
+  assert.ok(!m2.categories[0].items.some((x) => x.name === 'PowerScribe'));
 });
