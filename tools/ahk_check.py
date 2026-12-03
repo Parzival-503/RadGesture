@@ -612,6 +612,11 @@ def check_no_sendmessage(lines):
             j += 1
         if not any(re.search(r'\b%s\b' % q, stmt) for q in SENDMESSAGE_READ_ONLY):
             problems.append((idx, raw.strip()[:80]))
+        elif not re.search(r'SendMessageTimeout', stmt, re.IGNORECASE):
+            # A plain SendMessage waits forever: a busy PowerScribe froze the
+            # whole helper (2026-12-03). Read-only questions use
+            # SendMessageTimeoutW with SMTO_ABORTIFHUNG and a short limit.
+            problems.append((idx, 'no time limit: ' + raw.strip()[:66]))
     return problems
 
 

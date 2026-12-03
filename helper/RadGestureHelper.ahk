@@ -4194,16 +4194,24 @@ return
 ; SendMessage for read-only list questions only.
 ; ============================================================================
 
+; With a time limit: a plain SendMessage waits for PowerScribe forever, and
+; while PowerScribe is busy that froze the whole helper (no ring, no
+; shortcuts) until it was restarted. Busy or hung = "not found" (-1).
 PS_LB_FindExact(hCtrl, text) {
-    static LB_FINDSTRINGEXACT := 0x1A2
+    static LB_FINDSTRINGEXACT := 0x1A2, SMTO_ABORTIFHUNG := 0x2
     VarSetCapacity(wText, (StrLen(text)+1)*2, 0)
     StrPut(text, &wText, "UTF-16")
-    return DllCall("SendMessageW"
+    result := -1
+    ok := DllCall("SendMessageTimeoutW"
         , "Ptr", hCtrl
         , "UInt", LB_FINDSTRINGEXACT
         , "Ptr", -1
         , "Ptr", &wText
+        , "UInt", SMTO_ABORTIFHUNG
+        , "UInt", 500
+        , "Ptr*", result
         , "Ptr")
+    return ok ? result : -1
 }
 
 ; ============================================================================

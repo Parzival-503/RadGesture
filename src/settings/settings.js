@@ -2585,6 +2585,11 @@
     let headline, detail;
     if (s.paused) { headline = 'Paused'; detail = 'Turn off "Pause the ring" in General to use Ctrl+CapsLock again.'; }
     else if (h0.connected) { headline = 'Ready'; detail = `Hold ${HK.pretty(scDraft.trigger || '^CapsLock')} anywhere to open the ring.`; }
+    else if (h0.running && h0.answered) {
+      const secs = Math.round((h0.lastPollAgoMs || 0) / 1000);
+      headline = 'Not answering';
+      detail = `The helper stopped answering ${secs} s ago${h0.lastAction ? ', after ' + h0.lastAction.action : ''}. An AI tool can keep it busy for up to a minute; if this stays, restart it below.`;
+    }
     else if (h0.running) { headline = 'Starting...'; detail = 'The helper is running but has not checked in yet. If this stays, restart it below.'; }
     else { headline = 'The ring shortcut is not working'; detail = h0.lastError || 'The helper is not running.'; }
     $main.append(h('div', { class: 'card' },

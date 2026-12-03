@@ -58,6 +58,8 @@ function createSupervisor({ resourcesDir, ahkPathSetting, dataDir, onChange, log
       running: st.running,
       connected: Date.now() - st.lastPoll < 3000,
       lastPollAgoMs: st.lastPoll ? Date.now() - st.lastPoll : null,
+      // This helper has answered since it started: silence now means busy or stuck.
+      answered: !!st.startedAt && st.lastPoll >= st.startedAt,
       lastAction: st.lastAction,
       lastError: st.lastError,
       bundledExe: fs.existsSync(exePath),
@@ -122,6 +124,7 @@ function createSupervisor({ resourcesDir, ahkPathSetting, dataDir, onChange, log
     const me = child;
     st.pid = child.pid;
     st.running = true;
+    st.startedAt = Date.now();
     st.lastError = '';
     const grab = (d) => {
       st.output = (st.output + d.toString()).slice(-2000);

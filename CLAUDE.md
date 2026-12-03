@@ -895,6 +895,14 @@ published work.
   (LB_FINDSTRINGEXACT, LB_GETCOUNT, LB_GETCURSEL, LB_GETITEMRECT) by
   SendMessage, because only SendMessage returns an answer. `ahk_check.py`
   enforces exactly that.
+  **Always with a time limit** (`SendMessageTimeoutW`, SMTO_ABORTIFHUNG,
+  500 ms): a plain SendMessageW waits forever, and with PowerScribe busy it
+  froze the whole helper after a Paste indication (the owner, 2026-12-03:
+  Status said "Starting... has not checked in", no ring, no shortcuts,
+  until Restart the helper). `ahk_check.py` refuses one without a limit.
+  Status now says **Not answering** (with how long and the last action)
+  when a helper that had answered goes quiet (`answered` in the
+  supervisor's status), and keeps "Starting..." for one that never has.
 - **Lung-RADS (auto) and Lung screening 2 are not built in** (the owner,
   2026-10-23: only useful to him). Lung-RADS (auto) is one of his "My
   functions" (`mylungrads`, Alt+Shift+L; Lung screening 2 was a weaker
