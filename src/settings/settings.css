@@ -526,3 +526,16 @@ main.fresh > * { animation: rg-page 200ms ease-out both; }
 .calcsent { margin: 8px 0 0; color: var(--ink-2); line-height: 1.45; }
 .calcprobs > div { display: flex; gap: 6px; align-items: flex-start; color: var(--bad); font-size: 12.5px; margin-bottom: 4px; }
 .calcprobs .msym { font-size: 16px; }
+
+/* Arranging: move / copy to another ring, show or hide on the ring. */
+.moverow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.moverow select { flex: 1 1 200px; min-width: 0; }
+.showrow { display: flex; gap: 10px; align-items: center; }
+.lrow.hid { opacity: .5; }
+.lrow.hid .eye { opacity: 1; color: var(--warn); }
+.mini .n.hid { opacity: .3; }
+
+.libpick { display: flex; flex-direction: column; gap: 6px; }
+.addringrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px 46px; padding: 8px 10px; border-radius: 10px; background: var(--well); border: 1px solid var(--line-hi); }
+.addringrow .msym { color: var(--accent); }
+.addringrow select { flex: 1 1 220px; min-width: 0; }

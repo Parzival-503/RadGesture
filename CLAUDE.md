@@ -205,6 +205,28 @@ start with Windows, pause), Status (helper state + restart, old tools that clash
 how to use, recent activity). `src/main/settings-store.js` maps it onto
 `menu.json` and `RadGesture.ini`; a save tells the helper to `reload`.
 
+### Arranging (owner, 2026-12-03: "move an item to completely different rings")
+
+- **Move or copy to another ring**: every direction's editor (and a smaller
+  ring's own editor, for the whole smaller ring) lists every ring and
+  smaller ring at any depth (`M.destinations`, "PACS > Image"); Move puts it
+  last there and the editor follows it, Copy leaves the original. Refused
+  in words (`M.whyNot`): full (8), into itself, already there, or the last
+  direction of a ring. `M.relocate` in `src/common/menu.js`, tested
+  (`test/arrange.test.js`). A ring change: Save keeps it.
+- **Show on the ring** (`hidden: true`): an eye on each row and a switch in
+  the editor; a hidden direction stays in Settings (dimmed, "Hidden from
+  the ring") but `M.visible()` leaves it, an emptied smaller ring and an
+  emptied ring out of what `openRing` sends the ring. Rings too: "Show in
+  the row of rings" (at least one stays shown) and **Duplicate this ring**.
+- **Functions: Add to a ring** on every function (built in and My
+  functions): pick any ring or smaller ring, it goes last there named and
+  iconed after the function (Save keeps it).
+- **The ring editor's Function picker searches**: type to filter (name,
+  kind, what it does), the list opens up, Enter takes the first; picking
+  a function names the direction after it while it has a placeholder name
+  or the previous function's.
+
 ### Open a program (`app:` actions)
 
 A direction can open a program, shortcut, `.ahk` script or batch file

@@ -17,7 +17,7 @@ const { resolveAction, runSpec } = require('./actions');
 const { createStore, MODELS, MODEL_LABELS } = require('./settings-store');
 const { createSupervisor } = require('./helper-supervisor');
 const conflicts = require('./conflicts');
-const { categoryForApp, parseAction } = require('../common/menu');
+const { categoryForApp, parseAction, visible: visibleMenu } = require('../common/menu');
 const apikey = require('../common/apikey');
 const { createIconStore } = require('./icon-store');
 
@@ -156,7 +156,8 @@ function openRing(exe, mode = 'hold', menuOverride = null) {
   const b = screen.getDisplayNearestPoint(cursor).bounds;
   overlay.setBounds(b);
   ringOpen = true;
-  const m = menuOverride || menu;
+  // Hidden directions stay in the settings but are not drawn.
+  const m = visibleMenu(menuOverride || menu);
   overlay.webContents.send('rg:open', { x: cursor.x - b.x, y: cursor.y - b.y, menu: m, category: categoryForApp(m, exe), mode, images: icons.dataUrls(icons.usedBy(m)) });
   // On Windows every "always on top" window shares one layer, the last one
   // activated in front: Settings (kept on top) or the proofread / reference

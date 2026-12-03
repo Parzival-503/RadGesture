@@ -127,6 +127,7 @@
     return { url: 'web', file: 'file', search: 'search', hub: 'hub', app: 'app', ref: 'ref' }[a.kind] || 'web';
   }
   function describe(it) {
+    if (it.hidden) return 'Hidden from the ring';
     if (it.items) return `${it.items.length} inside`;
     const a = M.parseAction(it.action);
     if (!a) return 'no action';
@@ -320,11 +321,11 @@
     const list = h('div', { class: 'list' });
     menuDraft.categories.forEach((c, i) => {
       list.append(h('div', {
-        class: 'lrow' + (i === ui.ring ? ' on' : ''), role: 'button', tabindex: '0',
+        class: 'lrow' + (i === ui.ring ? ' on' : '') + (c.hidden ? ' hid' : ''), role: 'button', tabindex: '0',
         onclick: () => { ui.ring = i; ui.path = []; ui.sel = 'ring'; render(); },
       },
       h('span', { class: 'ic', style: `color:${T.ringColor(menuDraft, i)}` }, icon(c.icon)),
-      h('span', { class: 'tx' }, h('b', {}, c.name), h('small', {}, `${c.items.length} direction${c.items.length === 1 ? '' : 's'}${c.apps && c.apps.length ? ' · first over ' + c.apps.join(', ') : ''}`)),
+      h('span', { class: 'tx' }, h('b', {}, c.name), h('small', {}, `${c.hidden ? 'Hidden · ' : ''}${c.items.length} direction${c.items.length === 1 ? '' : 's'}${c.apps && c.apps.length ? ' · first over ' + c.apps.join(', ') : ''}`)),
       h('span', { class: 'tools' },
         h('button', { class: 'iconbtn', title: 'Move up', 'aria-label': 'Move up', onclick: (e) => { e.stopPropagation(); moveRing(i, -1); } }, msym('arrow_upward')),
         h('button', { class: 'iconbtn', title: 'Move down', 'aria-label': 'Move down', onclick: (e) => { e.stopPropagation(); moveRing(i, 1); } }, msym('arrow_downward')))));
@@ -367,7 +368,7 @@
     const list = h('div', { class: 'list' });
     items.forEach((it, i) => {
       list.append(h('div', {
-        class: 'lrow' + (ui.sel === i ? ' on' : ''), role: 'button', tabindex: '0',
+        class: 'lrow' + (ui.sel === i ? ' on' : '') + (it.hidden ? ' hid' : ''), role: 'button', tabindex: '0',
         onclick: () => { ui.sel = i; ui.confirmConvert = false; ui.iconOpen = false; render(); },
         ondblclick: () => { if (it.items) { ui.path.push(i); ui.sel = null; render(); } },
       },
@@ -375,6 +376,8 @@
       h('span', { class: 'tx' }, h('b', {}, it.name), h('small', {}, describe(it))),
       h('span', { class: 'tools' },
         it.items ? h('button', { class: 'iconbtn', title: 'Open this smaller ring', 'aria-label': 'Open', onclick: (e) => { e.stopPropagation(); ui.path.push(i); ui.sel = null; render(); } }, msym('subdirectory_arrow_right')) : null,
+        h('button', { class: 'iconbtn eye', title: it.hidden ? 'Hidden from the ring: show it' : 'Hide from the ring (kept here)', 'aria-label': it.hidden ? 'Show on the ring' : 'Hide from the ring',
+          onclick: (e) => { e.stopPropagation(); if (it.hidden) delete it.hidden; else it.hidden = true; markDirty('menu'); render(); } }, msym(it.hidden ? 'visibility_off' : 'visibility')),
         h('button', { class: 'iconbtn', title: 'Move earlier (counter-clockwise)', 'aria-label': 'Move earlier', onclick: (e) => { e.stopPropagation(); moveItem(i, -1); } }, msym('arrow_upward')),
         h('button', { class: 'iconbtn', title: 'Move later (clockwise)', 'aria-label': 'Move later', onclick: (e) => { e.stopPropagation(); moveItem(i, 1); } }, msym('arrow_downward')),
         h('button', { class: 'iconbtn', title: 'Delete', 'aria-label': 'Delete', onclick: (e) => { e.stopPropagation(); deleteItem(i); } }, msym('delete')))));
@@ -405,7 +408,7 @@
     const pts = items.map((it, i) => G.polar(cx, cy, slots.items[i], R));
     items.forEach((it, i) => {
       const p = pts[i];
-      box.append(h('div', { class: 'n' + (ui.sel === i ? ' on' : ''), title: it.name, style: `left:${p.x}px;top:${p.y}px`, onclick: () => { ui.sel = i; render(); } }, icon(it.icon)));
+      box.append(h('div', { class: 'n' + (ui.sel === i ? ' on' : '') + (it.hidden ? ' hid' : ''), title: it.name + (it.hidden ? ' (hidden)' : ''), style: `left:${p.x}px;top:${p.y}px`, onclick: () => { ui.sel = i; render(); } }, icon(it.icon)));
       // Each name sits on one line above or under its own button (the column
       // is too narrow for names beside them): above in the upper half, else
       // under, unless that spot runs into another button or the center, as a
@@ -471,7 +474,49 @@
     const types = [['ai', 'AI tool', 'stars'], ['lib', 'Function', 'functions'], ['ref', 'Reference', 'menu_book'], ['app', 'Open a program', 'apps'], ['web', 'Website', 'public'], ['search', 'Search selection', 'search'], ['file', 'File or folder', 'folder_open'], ['keys', 'Press keys', 'keyboard'], ['ring', 'Smaller ring', 'donut_small']];
     box.append(field('What it does', seg(types, type, (t) => changeType(it, t))));
     box.append(typeFields(it, type));
+    box.append(showField(it, 'direction'));
+    box.append(placeField({ ci: ui.ring, path: ui.path.slice(), i: ui.sel }));
     return box;
+  }
+
+  // "Show on the ring": hidden directions stay here, ready to show again,
+  // but the ring does not draw them.
+  function showField(it, what) {
+    return field('Show on the ring', h('div', { class: 'showrow' },
+      sw(!it.hidden, (v) => { if (v) delete it.hidden; else it.hidden = true; markDirty('menu'); render(); }, 'Show on the ring'),
+      h('span', { class: 'hint', id: 'showHint' }, it.hidden ? `Hidden: this ${what} stays here but is not on the ring.` : 'Shown.')));
+  }
+
+  // Move or copy a direction (or a whole smaller ring) to any ring or
+  // smaller ring. It goes last there; Save keeps it.
+  function placeField(from) {
+    const dests = M.destinations(menuDraft);
+    const key = (d) => d.ci + ':' + d.path.join('/');
+    const hereKey = from.ci + ':' + from.path.join('/');
+    if (ui.moveTo === hereKey || !dests.some((d) => key(d) === ui.moveTo && !M.whyNot(menuDraft, from, d, true))) {
+      const first = dests.find((d) => !M.whyNot(menuDraft, from, d, false)) || dests[0];
+      ui.moveTo = first ? key(first) : '';
+    }
+    const select = h('select', { id: 'moveTo', 'aria-label': 'Where to', onchange: (e) => { ui.moveTo = e.target.value; } },
+      dests.map((d) => {
+        const why = M.whyNot(menuDraft, from, d, true);
+        const here = d.ci === from.ci && d.path.join('/') === from.path.join('/');
+        return h('option', { value: key(d), selected: key(d) === ui.moveTo, disabled: !!why }, d.label + (here ? '  (here)' : d.count >= M.MAX_ITEMS ? '  (full)' : ''));
+      }));
+    const go = (copy) => {
+      const d = dests.find((x) => key(x) === select.value);
+      if (!d) return;
+      const r = M.relocate(menuDraft, from, { ci: d.ci, path: d.path }, copy);
+      if (!r.ok) return toast(r.error);
+      markDirty('menu');
+      if (!copy) { ui.ring = r.at.ci; ui.path = r.at.path; ui.sel = r.at.i; }
+      toast(`${copy ? 'Copied' : 'Moved'} to ${d.label}. Save to keep it.`);
+      render();
+    };
+    return field('Move or copy to another ring', h('div', { class: 'moverow' }, select,
+      h('button', { class: 'btn small', id: 'moveBtn', onclick: () => go(false) }, msym('drive_file_move'), 'Move'),
+      h('button', { class: 'btn small ghost', id: 'copyBtn', onclick: () => go(true) }, msym('content_copy'), 'Copy')),
+    'It goes last in that ring; use the arrows there to place it. A smaller ring moves with everything in it.');
   }
   function field(label, ctl, hint) {
     return h('div', { class: 'field' }, h('label', {}, label), ctl, hint ? h('div', { class: 'hint', style: 'margin-top:6px' }, hint) : null);
@@ -529,11 +574,42 @@
       box.append(field('Tool', sel, 'Runs in the active window, the moment you let go.'));
     } else if (type === 'lib') {
       const id = a.value.replace(/^lib:/, '');
-      const sel = h('select', { class: 'wide', id: 'libPick', onchange: (e) => { set('helper:lib:' + e.target.value); render(); } },
-        D.library.groups.concat(libDraft.custom && libDraft.custom.length ? ['My functions'] : []).map((g) => h('optgroup', { label: g },
-          allFns().filter((f) => f.group === g).map((f) => h('option', { value: f.id, selected: f.id === id }, `${f.name}  (${f.sub})`)))));
+      const groups = D.library.groups.concat(libDraft.custom && libDraft.custom.length ? ['My functions'] : []);
+      // Picking a function names the direction after it while it still has
+      // the name of the function it had (or a new direction's name).
+      const pick = (fid) => {
+        const old = libFn(id), nf = libFn(fid);
+        if (!nf) return;
+        if (!it.name || it.name === 'New direction' || (old && it.name === old.name)) it.name = nf.name;
+        if (nf.icon && (!it.icon || it.icon === 'public' || (old && it.icon === old.icon))) it.icon = nf.icon;
+        ui.libQuery = '';
+        set('helper:lib:' + fid);
+        render();
+      };
+      const sel = h('select', { class: 'wide', id: 'libPick', onchange: (e) => pick(e.target.value) });
+      const count = h('span', { class: 'hint', id: 'libFound' });
+      const q = h('input', { type: 'search', id: 'libSearch', class: 'wide', placeholder: 'Type to find a function: name, kind or what it does', value: ui.libQuery || '', autocomplete: 'off' });
+      const words = () => q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const matches = (f) => words().every((w) => `${f.name} ${f.group} ${f.sub} ${f.description || ''} ${f.id}`.toLowerCase().includes(w));
+      const fillList = () => {
+        const found = allFns().filter((f) => matches(f));
+        const searching = words().length > 0;
+        sel.replaceChildren(...groups.map((g) => {
+          const fs = allFns().filter((f) => f.group === g && (matches(f) || (!searching && f.id === id)));
+          return fs.length ? h('optgroup', { label: g }, fs.map((f) => h('option', { value: f.id, selected: f.id === id }, `${f.name}  (${f.sub})`))) : null;
+        }).filter(Boolean));
+        // While searching the list opens up, so a click picks.
+        sel.size = searching ? Math.max(2, Math.min(8, found.length + 1)) : 0;
+        count.textContent = searching ? (found.length ? `${found.length} found. Click one, or Enter for the first.` : 'Nothing found.') : '';
+      };
+      q.addEventListener('input', () => { ui.libQuery = q.value; fillList(); });
+      q.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { const first = allFns().find((f) => matches(f)); if (first) { e.preventDefault(); pick(first.id); } }
+        else if (e.key === 'ArrowDown' && sel.options.length) { e.preventDefault(); sel.focus(); }
+      });
+      fillList();
       const f = libFn(id);
-      box.append(field('Function', sel, f ? f.description : 'Pick a function.'));
+      box.append(field('Function', h('div', { class: 'libpick' }, q, sel, count), f ? f.description : 'Pick a function.'));
       if (f) box.append(libKeyNote(f, true));
     } else if (type === 'ref') {
       if (!refsList) { loadRefs().then(() => render()); box.append(h('div', { class: 'hint' }, 'Loading...')); return box; }
@@ -611,6 +687,8 @@
       box.append(h('h2', {}, 'Smaller ring'));
       box.append(field('Name', h('input', { type: 'text', value: it.name, oninput: (e) => { it.name = e.target.value; markDirty('menu'); } })));
       box.append(field('Icon', iconPicker(it.icon, (v) => { it.icon = v; markDirty('menu'); render(); })));
+      box.append(showField(it, 'smaller ring'));
+      box.append(placeField({ ci: ui.ring, path: ui.path.slice(0, -1), i: ui.path[ui.path.length - 1] }));
       return box;
     }
     box.append(h('h2', {}, 'Ring'));
@@ -625,7 +703,23 @@
     box.append(field('Opens first over', h('input', { type: 'text', value: (ring.apps || []).join(', '), placeholder: 'e.g. Nuance.PowerScribe360.exe',
       oninput: (e) => { ring.apps = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); markDirty('menu'); } }),
     'Program names. When you open the ring over one of these, this ring comes up first.'));
-    box.append(h('div', { class: 'addrow' }, h('button', { class: 'btn danger', disabled: menuDraft.categories.length <= 1, onclick: () => {
+    box.append(field('Show in the row of rings', h('div', { class: 'showrow' },
+      sw(!ring.hidden, (v) => {
+        if (!v && menuDraft.categories.filter((c) => !c.hidden).length <= 1) return toast('At least one ring has to show.');
+        if (v) delete ring.hidden; else ring.hidden = true;
+        markDirty('menu'); render();
+      }, 'Show this ring'),
+      h('span', { class: 'hint' }, ring.hidden ? 'Hidden: kept here, not in the row of rings.' : 'Shown.'))));
+    box.append(h('div', { class: 'addrow' }, h('button', { class: 'btn ghost', id: 'dupRing', onclick: () => {
+      const copy = JSON.parse(JSON.stringify(ring));
+      copy.id = 'ring-' + Date.now().toString(36);
+      copy.name = ring.name + ' copy';
+      delete copy.apps;
+      menuDraft.categories.splice(ui.ring + 1, 0, copy);
+      ui.ring += 1; ui.path = []; ui.sel = 'ring';
+      markDirty('menu'); render();
+    } }, msym('content_copy'), 'Duplicate this ring'),
+    h('button', { class: 'btn danger', disabled: menuDraft.categories.length <= 1, onclick: () => {
       menuDraft.categories.splice(ui.ring, 1);
       ui.ring = Math.max(0, ui.ring - 1);
       ui.sel = 'ring';
@@ -1436,8 +1530,9 @@
         h('div', { class: 'libtx' },
           h('input', { type: 'text', class: 'myname', value: c.name, placeholder: 'Name', oninput: (e) => { c.name = e.target.value; touch(); } }),
           h('input', { type: 'text', class: 'mydesc', value: c.description, placeholder: 'What it does (for you and colleagues)', oninput: (e) => { c.description = e.target.value; touch(); } }),
-          h('small', { class: 'libplaces' }, msym('donut_large'), places.length ? 'On the ring: ' + places.join('; ') : 'Not on a ring (add it in Rings: Function)')),
+          h('small', { class: 'libplaces' }, msym('donut_large'), places.length ? 'On the ring: ' + places.join('; ') : 'Not on a ring yet')),
         h('div', { class: 'libbtns' },
+          h('button', { class: 'btn small', 'data-addring': c.id, title: 'Put this function on any ring or smaller ring', onclick: () => { ui.libAdd = ui.libAdd === c.id ? null : c.id; render(); } }, msym('add_circle'), 'Add to a ring'),
           h('button', { class: 'btn small', title: 'Runs it now with your SAVED settings', onclick: () => { api.runHelperAction('lib:' + c.id); toast('Sent to the helper: ' + c.name); } }, msym('play_arrow'), 'Try it'),
           h('button', { class: 'btn ghost small danger', title: 'Delete this function', onclick: () => {
             libDraft.custom = libDraft.custom.filter((x) => x !== c);
@@ -1445,6 +1540,7 @@
             markDirty('library');
             render();
           } }, msym('delete')))),
+      ui.libAdd === c.id ? addToRingRow({ id: c.id, name: c.name, icon: 'code' }) : null,
       h('div', { class: 'libctl' },
         h('div', { class: 'libline' },
           h('span', { class: 'liblabel' }, 'Keyboard shortcut'),
@@ -1489,13 +1585,40 @@
         h('span', { class: 'kic' }, icon(f.icon)),
         h('div', { class: 'libtx' }, h('b', {}, f.name, h('span', { class: 'chip', style: 'margin-left:8px' }, f.sub)), h('small', {}, f.description),
           note,
-          h('small', { class: 'libplaces' }, msym('donut_large'), places.length ? 'On the ring: ' + places.join('; ') : 'Not on a ring (add it in Rings: Function)')),
+          h('small', { class: 'libplaces' }, msym('donut_large'), places.length ? 'On the ring: ' + places.join('; ') : 'Not on a ring yet')),
         h('div', { class: 'libbtns' },
+          h('button', { class: 'btn small', 'data-addring': f.id, title: 'Put this function on any ring or smaller ring', onclick: () => { ui.libAdd = ui.libAdd === f.id ? null : f.id; render(); } }, msym('add_circle'), 'Add to a ring'),
           h('button', { class: 'btn small', title: 'Runs it now with your SAVED settings', onclick: () => { api.runHelperAction('lib:' + f.id); toast('Sent to the helper: ' + f.name); } }, msym('play_arrow'), 'Try it'),
           code ? h('button', { class: 'btn ghost small', onclick: () => { ui.libCode[f.id] = !showCode; render(); } }, msym('code'), showCode ? 'Hide code' : 'Code') : null,
           f.target ? h('button', { class: 'btn ghost small', title: 'Start one of My functions from this one', onclick: () => copyAsCustom(f) }, msym('content_copy'), 'Copy') : null)),
+      ui.libAdd === f.id ? addToRingRow(f) : null,
       ctl,
       showCode && code ? h('pre', { class: 'libcode' }, code) : null);
+  }
+
+  // Puts a function on the ring picked (it goes last there). A ring change,
+  // so Save keeps it, as in Rings.
+  function addToRingRow(f) {
+    const dests = M.destinations(menuDraft);
+    const key = (d) => d.ci + ':' + d.path.join('/');
+    const first = dests.find((d) => d.count < M.MAX_ITEMS);
+    const sel = h('select', { class: 'addringsel', 'aria-label': 'Which ring' }, dests.map((d) =>
+      h('option', { value: key(d), selected: first && key(d) === key(first), disabled: d.count >= M.MAX_ITEMS }, d.label + (d.count >= M.MAX_ITEMS ? '  (full)' : ''))));
+    const add = () => {
+      const d = dests.find((x) => key(x) === sel.value);
+      if (!d) return;
+      let items = menuDraft.categories[d.ci].items;
+      for (const i of d.path) items = items[i].items;
+      if (items.length >= M.MAX_ITEMS) return toast(`That ring is full (${M.MAX_ITEMS} directions).`);
+      items.push({ name: f.name || 'My function', icon: f.icon || 'functions', action: 'helper:lib:' + f.id });
+      ui.libAdd = null;
+      markDirty('menu');
+      toast(`Added ${f.name} to ${d.label}. Save to keep it.`);
+      render();
+    };
+    return h('div', { class: 'addringrow' }, msym('donut_large'), h('span', {}, 'Add to'), sel,
+      h('button', { class: 'btn primary small', 'data-addringgo': f.id, onclick: add }, msym('add'), 'Add'),
+      h('button', { class: 'btn ghost small', onclick: () => { ui.libAdd = null; render(); } }, 'Cancel'));
   }
 
   async function copyLibKeys() {

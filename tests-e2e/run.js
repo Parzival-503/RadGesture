@@ -983,6 +983,85 @@ async function waitFor(fn, ms, step = 200) {
     check('Open a program saves the program, and starting with RadGesture', appItem.action === 'app:' + prog && appItem.startWithHub === true, JSON.stringify(appItem).slice(0, 200));
     if (WIN) check('the program\'s own icon is taken', (appItem.icon || '').startsWith('img:app-'), appItem.icon);
 
+    // Arranging: move a direction to another ring, hide it, copy it. (The
+    // copy stays hidden, so the later ring checks do not see it.)
+    {
+      const ringRow = (name) => win.locator('.rings .card:first-child .lrow', { hasText: name }).first();
+      await ringRow('My new ring').click();
+      await sleep(200);
+      await win.click('.rings .card:nth-child(2) button:has-text("Add direction")');
+      await sleep(200);
+      await win.fill('#itemName', 'Move me');
+      const appsIdx = menuNow().categories.findIndex((c) => c.id === 'apps');
+      await win.selectOption('#moveTo', appsIdx + ':');
+      await win.click('#moveBtn');
+      await sleep(250);
+      await win.click('#saveAll');
+      await sleep(600);
+      const m1 = menuNow();
+      const appsItems = m1.categories.find((c) => c.id === 'apps').items;
+      const mine = m1.categories.find((c) => c.name === 'My new ring').items;
+      check('Move puts a direction in another ring (and takes it out of this one)', appsItems.some((x) => x.name === 'Move me') && !mine.some((x) => x.name === 'Move me'), appsItems.map((x) => x.name).join(' | '));
+      check('after a move the editor follows it to its new ring', (await win.inputValue('#itemName').catch(() => '')) === 'Move me');
+      await win.click('.rings .card:nth-child(2) .lrow.on .eye');
+      await win.click('#saveAll');
+      await sleep(600);
+      const hid = menuNow().categories.find((c) => c.id === 'apps').items.find((x) => x.name === 'Move me');
+      check('the eye hides a direction from the ring and keeps it in Settings', !!hid && hid.hidden === true && (await win.$$('.rings .card:nth-child(2) .lrow.hid')).length === 1);
+      await win.screenshot({ path: path.join(SHOTS, 'settings-move-hide.png') });
+      const pacsIdx = menuNow().categories.findIndex((c) => c.id === 'pacs');
+      const imgIdx = menuNow().categories[pacsIdx].items.findIndex((x) => x.name === 'Image');
+      await win.selectOption('#moveTo', `${pacsIdx}:${imgIdx}`);
+      await win.click('#copyBtn');
+      await sleep(250);
+      await win.click('#saveAll');
+      await sleep(600);
+      const m2 = menuNow();
+      const img = m2.categories[pacsIdx].items[imgIdx].items;
+      check('Copy puts a copy in a smaller ring of another ring, the original stays', img.some((x) => x.name === 'Move me') && m2.categories.find((c) => c.id === 'apps').items.some((x) => x.name === 'Move me'), img.map((x) => x.name).join(' | '));
+    }
+
+    // Ring editor: a Function is found by typing; it names the direction.
+    {
+      await win.locator('.rings .card:first-child .lrow', { hasText: 'My new ring' }).first().click();
+      await sleep(200);
+      await win.click('.rings .card:nth-child(2) button:has-text("Add direction")');
+      await sleep(200);
+      await win.click('.editor .seg button:has-text("Function")');
+      await sleep(200);
+      await win.fill('#libSearch', 'invert');
+      await sleep(150);
+      const shown = await win.$$eval('#libPick option', (o) => o.map((x) => x.textContent));
+      await win.press('#libSearch', 'Enter');
+      await sleep(250);
+      const nm = await win.inputValue('#itemName').catch(() => '');
+      await win.click('#saveAll');
+      await sleep(600);
+      const mine = menuNow().categories.find((c) => c.name === 'My new ring').items;
+      check('a Function is found by typing, and Enter picks it and names the direction', shown.length >= 1 && /^Invert/.test(shown[0]) && nm === 'Invert' && mine.some((x) => x.action === 'helper:lib:PACS_Invert' && x.name === 'Invert'), `${shown.join(' | ')} :: ${nm}`);
+    }
+    // Functions page: Add to a ring, straight from the function.
+    {
+      await win.click('#nav button[data-tab="functions"]');
+      await sleep(400);
+      await win.click('#tile-PACS_Sharpen').catch(() => {});
+      await sleep(300);
+      await win.click('[data-addring="PACS_Sharpen"]');
+      await sleep(200);
+      const target = menuNow().categories.findIndex((c) => c.name === 'My new ring');
+      await win.selectOption('.addringrow select', target + ':');
+      await win.screenshot({ path: path.join(SHOTS, 'settings-function-add-to-ring.png') });
+      await win.click('[data-addringgo="PACS_Sharpen"]');
+      await sleep(250);
+      const places = await win.textContent('#lib-PACS_Sharpen .libplaces').catch(() => '');
+      await win.click('#saveAll');
+      await sleep(600);
+      const mine = menuNow().categories.find((c) => c.name === 'My new ring').items;
+      check('Functions: Add to a ring puts the function on the ring picked', mine.some((x) => x.action === 'helper:lib:PACS_Sharpen' && x.name === 'Sharpen') && /My new ring/.test(places), places);
+      await win.click('#nav button[data-tab="rings"]');
+      await sleep(300);
+    }
+
     // Theme: pick one in General, Settings repaints in it, it is saved.
     await win.click('#nav button[data-tab="general"]');
     await sleep(300);
