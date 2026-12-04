@@ -857,6 +857,28 @@ published work.
   hub hides them all when the helper stops. Class names in panel.css must
   not collide with settings.css (it is loaded too): `.shell`, `.mini`, `.row`
   and `.card` did, and laid the toolbar out sideways.
+- **The checklist is stratified** (owner, 2026-12-04: "better organization...
+  modality, organ system, importance"). The prompt has every line start
+  with `{priority; system}` (high = possibly malignant, new / growing or a
+  pending recommendation; medium = known, to measure / compare; low =
+  stable, benign, incidental, resolved; one of a fixed list of organ
+  systems), high first, 3 to 10 lines. `priortags.parse()` reads it (any
+  sensible spelling: "GI" = Bowel, "mediastinal nodes" = Lymph nodes),
+  `passes()` filters, `plain()` strips it (the helper's Copy / Insert text
+  strips it too). The card: a coloured edge per priority, a tally,
+  **Group** Priority (default, remembered) / System / None, and filter rows
+  Prior / Modality (from each prior's title) / Priority / System, each
+  shown only when it can tell findings apart, with counts; a line missing
+  a label or a tag is never hidden. Tested (`test/priortags.test.js`, e2e).
+- **Kept until emptied** (owner, 2026-12-04): the last checklist stays
+  (`g_PlHdr/g_PlSub/g_PlMd`) until the priors are emptied or expire; the
+  toolbar shows "Checklist N findings  Show" (`priorlist:show`). The
+  one-liners made for this patient stay on the toolbar, one per kind
+  (`g_OneLiners`, `OneLinerKeep`), with Insert (`ol:insert:<n>`) and Copy,
+  so copying something else never loses them; they go when the chart text
+  is emptied or expires, when the first chart piece of a new patient is
+  added, or when a one-liner is made from freshly copied text (a new
+  patient). Memory only, never written to disk.
 - **Add prior / Add chart text copy for you** (`CaptureText`): Ctrl+C in the
   window you are in (Sectra has no right-click Copy, but Ctrl+C works),
   else what was already copied; the clipboard is put back. CaptureMode

@@ -799,7 +799,8 @@ async function waitFor(fn, ms, step = 200) {
       if (!process.env.RG_NO_PANELS && !process.env.RG_E2E_SKIP_PANELS) {
       const panel = (m) => waitFor(async () => app.windows().find((w) => w.url().includes('panel') && w.url().includes('mode=' + m)), 6000);
       const tbShown = await call('POST', '/ui', JSON.stringify({ t: 'toolbar', visible: true,
-        priors: [{ peek: '3/14/2025  CT CHEST WITH CONTRAST' }, { peek: '1/5/2024  CT CHEST WITHOUT CONTRAST' }], chart: [{ peek: 'Oncology note: invented example, stage II.' }] }));
+        priors: [{ peek: '3/14/2025  CT CHEST WITH CONTRAST' }, { peek: '1/5/2024  CT CHEST WITHOUT CONTRAST' }], chart: [{ peek: 'Oncology note: invented example, stage II.' }],
+        oneliners: [{ label: 'Full', text: 'Invented patient with treated stage II lung adenocarcinoma, here for restaging.' }, { label: 'Oncologic', text: 'Invented: RUL adenocarcinoma, lobectomy, adjuvant chemotherapy.' }], checklist: 5 }));
       check('the helper\'s toolbar opens in the hub', tbShown === 'ok', tbShown);
       const tbw = await panel('toolbar');
       if (tbw) await tbw.waitForSelector('#tbPriorAdd', { timeout: 5000 }).catch(() => {});
@@ -815,6 +816,18 @@ async function waitFor(fn, ms, step = 200) {
         await tbw.click('#tbProofread');
         const qp = await reached('proofread');
         check('Proofread on the toolbar reaches the helper', qp.ok, qp.got);
+        // Kept results: this patient's one-liners and the last checklist, one click away.
+        const kept = await tbw.$$eval('#tbOneLiners .oli', (e) => e.map((x) => x.querySelector('.olt b').textContent));
+        await tbw.click('#tbOneLiners [data-copy="2"]');
+        await sleep(200);
+        const olClip = await app.evaluate(({ clipboard }) => clipboard.readText());
+        await tbw.click('#tbOneLiners [data-ins="1"]');
+        const qo = await reached('ol:insert:1');
+        check('the toolbar keeps this patient\'s one-liners: Copy copies one, Insert reaches the helper', kept.join('|') === 'Full|Oncologic' && /lobectomy/.test(olClip) && qo.ok, `${kept.join('|')} :: ${olClip.slice(0, 40)} :: ${qo.got}`);
+        await tbw.click('#tbChecklistShow');
+        const qs = await reached('priorlist:show');
+        check('Show brings the last checklist back', qs.ok && /5 findings/.test(await tbw.textContent('#tbChecklistShow')), qs.got);
+        await tbw.screenshot({ path: path.join(SHOTS, 'toolbar-kept.png') }).catch(() => {});
         await tbw.click('.chip2:nth-child(2) .x');
         const qr = await reached('prior:remove:2');
         check('removing one prior reaches the helper', qr.ok, qr.got);
@@ -825,37 +838,68 @@ async function waitFor(fn, ms, step = 200) {
         await tbw.click('#tbCollapse');
       }
       // Numbered newest first, as the helper does: P1 is the most recent prior.
-      const md = '- **RUL nodule**: 6 mm to 8 mm, compare size [P1 3/14/2025, P2 1/5/2024]\n- **Left adrenal nodule**: indeterminate, washout CT advised [P2 1/5/2024]\n- **Liver lesion (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]';
-      await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'checklist', icon: 'checklist', title: 'Check on: CT CHEST', sub: 'From 2 priors, newest first: P1 (3/14/2025), P2 (1/5/2024)', checks: true, text: md, copy: md.replace(/\*\*/g, ''),
+      // Each line carries {priority; system}; one has no label at all.
+      const md = [
+        '- {high; Lungs} **RUL nodule**: 6 mm to 8 mm, compare size [P1 3/14/2025, P2 1/5/2024]',
+        '- {medium; Adrenals} **Left adrenal nodule**: indeterminate, washout CT advised [P2 1/5/2024]',
+        '- {high; Lymph nodes} **Right hilar node**: FDG avid, compare size [P1 3/14/2025]',
+        '- {low; Liver} **Liver lesion (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]',
+        '- **Lines and tubes**: note any new devices',
+      ].join('\n');
+      const plainCopy = md.replace(/\{[^}]*\}\s*/g, '').replace(/\*\*/g, '');
+      await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'checklist', icon: 'checklist', title: 'Check on: CT CHEST', sub: 'From 2 priors, newest first: P1 (3/14/2025), P2 (1/5/2024)', checks: true, text: md, copy: plainCopy,
         priors: [{ n: 1, date: '3/14/2025', title: 'PET/CT SKULL BASE TO THIGH' }, { n: 2, date: '1/5/2024', title: 'CT CHEST WITH CONTRAST' }],
         buttons: [{ id: 'priorlist:insert', label: 'Insert into report', icon: 'input', primary: true, keep: true }, { id: 'copy', label: 'Copy', icon: 'content_copy' }, { id: 'prior:clear', label: 'Clear priors', icon: 'delete_sweep' }] }));
       const cw = await panel('card');
       if (cw) await cw.waitForSelector('.ck', { timeout: 5000 }).catch(() => {});
       const nItems = cw ? (await cw.$$('.ck')).length : 0;
-      const tags = cw ? await cw.$$eval('.src', (e) => e.map((x) => x.textContent)) : [];
-      check('the checklist card shows each item with its source tag', nItems === 3 && tags[1] === 'P2 1/5/2024' && !!(cw && await cw.$('.ckt strong')), `${nItems} items, tags ${tags.join(' | ')}`);
+      const tags = cw ? await cw.$$eval('.ck', (e) => e.map((x) => (x.querySelector('.src') || {}).textContent || '')) : [];
+      check('the checklist card shows each item with its source tag', nItems === 5 && tags[0] === 'P1 3/14/2025, P2 1/5/2024' && !!(cw && await cw.$('.ckt strong')), `${nItems} items, tags ${tags.join(' | ')}`);
       if (cw) {
         await cw.click('button[data-id="priorlist:insert"]');
         const qi = await reached('priorlist:insert');
         await sleep(300);
         check('Insert reaches the helper and the card stays open for ticking', qi.ok && (await cw.evaluate(() => document.visibilityState === 'visible')), qi.got);
+        const shown = () => cw.$$eval('.ck', (e) => e.filter((x) => !x.hidden && !(x.closest('.clgroup') || {}).hidden).map((x) => x.dataset.i).join(','));
+        // Grouped by priority, most important first, with a tally.
+        const order = await cw.$$eval('.ck', (e) => e.map((x) => x.dataset.i).join(','));
+        const heads = await cw.$$eval('.clgh', (e) => e.map((x) => x.firstElementChild && x.firstElementChild.tagName === 'I' ? x.children[1].textContent : x.firstElementChild.textContent));
+        const tally = await cw.textContent('#clTally').catch(() => '');
+        await cw.screenshot({ path: path.join(SHOTS, 'checklist-card.png') }).catch(() => {});
+        check('the checklist groups by priority, high first, with a tally', order === '0,2,1,3,4' && heads.join('|') === 'High priority|Medium priority|Low priority|Not labelled' && /2 high.*1 medium.*1 low/.test(tally), `${order} :: ${heads.join('|')} :: ${tally}`);
         // Filter by prior: All / P1 PET 3/14/2025 / P2 CT 1/5/2024 (newest first, with the modality).
-        const chips = await cw.$$eval('#clFilter .fchip', (e) => e.map((x) => x.textContent));
-        await cw.click('#clFilter .fchip[data-p="1"]');
-        const shownP1 = await cw.$$eval('.ck', (e) => e.filter((x) => !x.hidden).map((x) => x.dataset.i).join(','));
+        const chips = await cw.$$eval('#clFilter button[data-k="p"]', (e) => e.map((x) => x.textContent));
+        await cw.click('#clFilter button[data-k="p"][data-v="1"]');
+        const shownP1 = await shown();
         await cw.screenshot({ path: path.join(SHOTS, 'checklist-filter.png') }).catch(() => {});
-        await cw.click('#clFilter .fchip[data-p="0"]');
-        const shownAll = await cw.$$eval('.ck', (e) => e.filter((x) => !x.hidden).length);
-        check('the checklist filters by prior, newest first, with each one\'s modality', chips.join('|') === 'All|P1 PET 3/14/2025|P2 CT 1/5/2024' && shownP1 === '0,2' && shownAll === 3, `${chips.join('|')} P1:${shownP1} all:${shownAll}`);
+        await cw.click('#clFilter button[data-k="p"][data-v="0"]');
+        const shownAll = (await shown()).split(',').length;
+        check('the checklist filters by prior, newest first, with each one\'s modality', chips.join('|') === 'All|P1 PET 3/14/2025|P2 CT 1/5/2024' && shownP1 === '0,2,3,4' && shownAll === 5, `${chips.join('|')} P1:${shownP1} all:${shownAll}`);
+        await cw.click('#clFilter button[data-k="mod"][data-v="CT"]');
+        const shownCT = await shown();
+        await cw.click('#clClear');
+        await cw.click('#clFilter button[data-k="sys"][data-v="Liver"]');
+        const shownLiver = await shown();
+        await cw.click('#clClear');
+        await cw.click('#clFilter button[data-k="pri"][data-v="high"]');
+        const shownHigh = await shown();
+        await cw.click('#clClear');
+        check('the checklist filters by modality, organ system and priority (an unlabelled line always shows)', shownCT === '0,1,3,4' && shownLiver === '3,4' && shownHigh === '0,2,4', `CT:${shownCT} Liver:${shownLiver} high:${shownHigh}`);
+        await cw.click('.clgroupby button[data-group="sys"]');
+        await sleep(200);
+        const sysHeads = await cw.$$eval('.clgh', (e) => e.map((x) => x.firstElementChild.textContent));
+        await cw.screenshot({ path: path.join(SHOTS, 'checklist-by-system.png') }).catch(() => {});
+        check('the checklist groups by organ system on request', sysHeads.join('|') === 'Lungs|Lymph nodes|Liver|Adrenals|Not labelled', sysHeads.join('|'));
+        await cw.click('.clgroupby button[data-group="pri"]');
+        await sleep(200);
         await cw.click('.ck[data-i="0"]');
         await cw.click('.ck[data-i="1"]');
-        check('ticking items counts them', /2 of 3 checked/.test(await cw.textContent('#clCount')));
-        await cw.screenshot({ path: path.join(SHOTS, 'checklist-card.png') }).catch(() => {});
-        await cw.click('.ck[data-i="2"]');
+        check('ticking items counts them', /2 of 5 checked/.test(await cw.textContent('#clCount')));
+        for (const i of [2, 3, 4]) await cw.click(`.ck[data-i="${i}"]`);
         check('all ticked says so', await cw.isVisible('.alldone.on'));
         await cw.click('button[data-id="copy"]');
         const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
-        check('Copy takes the plain text, without the Markdown marks', copied.includes('RUL nodule: 6 mm') && !copied.includes('**'), copied.slice(0, 60));
+        check('Copy takes the plain text, without the Markdown marks or labels', copied.includes('RUL nodule: 6 mm') && !copied.includes('**') && !copied.includes('{'), copied.slice(0, 60));
       }
       await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'impression', icon: 'summarize', title: 'Impression', sub: 'Copied to the clipboard', text: 'No acute findings in the chest.',
         buttons: [{ id: 'imp:insert', label: 'Insert into report', icon: 'input', primary: true }, { id: 'copy', label: 'Copy', icon: 'content_copy' }, { id: 'imp:oe', label: 'OpenEvidence', icon: 'open_in_new', keep: true }] }));

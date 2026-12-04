@@ -21,7 +21,7 @@ const PAGE = path.join(__dirname, '..', 'panel', 'index.html');
 const PRELOAD = path.join(__dirname, '..', 'panel', 'preload.js');
 const WIDTH = { toolbar: 350, card: 460, pick: 360, toast: 400, secret: 380 };
 // What a panel may ask the helper to do.
-const ACTION = /^(?:proofread|impression|oneliner|toolbar:hide|(?:prior|chart|imp|priorlist|pick):[a-z0-9:]{1,24})$/;
+const ACTION = /^(?:proofread|impression|oneliner|toolbar:hide|(?:prior|chart|imp|priorlist|pick|ol):[a-z0-9:]{1,24})$/;
 
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 
@@ -29,7 +29,8 @@ function clean(t, d) {
   d = d || {};
   if (t === 'toolbar') {
     const list = (a, n) => (Array.isArray(a) ? a : []).slice(0, 30).map((x) => ({ peek: str(x && x.peek, 140), at: str(x && x.at, 8) }));
-    return { visible: !!d.visible, priors: list(d.priors), chart: list(d.chart) };
+    const ols = (Array.isArray(d.oneliners) ? d.oneliners : []).slice(0, 6).map((x) => ({ label: str(x && x.label, 30), text: str(x && x.text, 2000) })).filter((x) => x.text);
+    return { visible: !!d.visible, priors: list(d.priors), chart: list(d.chart), oneliners: ols, checklist: Math.max(0, Math.min(99, Math.floor(+d.checklist) || 0)) };
   }
   if (t === 'card') {
     return {

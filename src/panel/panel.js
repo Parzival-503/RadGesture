@@ -68,7 +68,7 @@
   }
 
   function toolbar(d) {
-    const P = d.priors || [], C = d.chart || [];
+    const P = d.priors || [], C = d.chart || [], O = d.oneliners || [];
     const collapsed = !!d.collapsed;
     const head = draggable(h('header', { class: 'head' },
       h('span', { class: 'plogo' }, msym('radiology')),
@@ -99,13 +99,29 @@
           h('button', { class: 'btn small' + (P.length ? '' : ' primary'), id: 'tbPriorAdd', onclick: (e) => act('prior:add', e.currentTarget) }, msym('add'), 'Add prior'),
           h('button', { class: 'btn small' + (P.length ? ' primary' : ''), id: 'tbChecklist', disabled: !P.length, onclick: (e) => act('prior:checklist', e.currentTarget) }, msym('checklist'), 'Checklist'),
           h('span', { class: 'grow' }),
-          iconBtn('delete_sweep', 'Empty the prior list', (e) => act('prior:clear', e.currentTarget), { disabled: !P.length || null, id: 'tbPriorClear' }))),
+          iconBtn('delete_sweep', 'Empty the prior list (and its checklist)', (e) => act('prior:clear', e.currentTarget), { disabled: !P.length || null, id: 'tbPriorClear' })),
+        // The last checklist stays until the priors are emptied: one click brings it back.
+        d.checklist ? h('button', { class: 'kept', id: 'tbChecklistShow', title: 'Show the checklist again', onclick: (e) => act('priorlist:show', e.currentTarget) },
+          msym('fact_check'), h('span', {}, h('b', {}, 'Checklist'), ` ${d.checklist} finding${d.checklist === 1 ? '' : 's'}`), h('span', { class: 'go' }, 'Show')) : null),
       group('description', 'One-liner chart text', C.length,
         chips(C, 'C', 'chart:remove', 'Highlight parts of the chart, Add each one, then One-liner.'),
         h('div', { class: 'prow' },
           h('button', { class: 'btn small', id: 'tbChartAdd', onclick: (e) => act('chart:add', e.currentTarget) }, msym('add'), 'Add chart text'),
           h('span', { class: 'grow' }),
-          iconBtn('delete_sweep', 'Empty the chart text', (e) => act('chart:clear', e.currentTarget), { disabled: !C.length || null, id: 'tbChartClear' }))),
+          iconBtn('delete_sweep', 'Empty the chart text (and its one-liners)', (e) => act('chart:clear', e.currentTarget), { disabled: !C.length && !O.length || null, id: 'tbChartClear' })),
+        // One-liners made for this patient, one per kind, until the chart text
+        // is emptied or a new patient starts: copying something else never loses them.
+        O.length ? h('div', { class: 'olist', id: 'tbOneLiners' }, h('div', { class: 'olh' }, 'Made for this patient'),
+          O.map((o, i) => h('div', { class: 'oli', 'data-n': String(i + 1) },
+            h('div', { class: 'olt', title: o.text }, h('b', {}, o.label), ' ', o.text),
+            h('div', { class: 'olb' },
+              iconBtn('input', 'Insert into the report (where the cursor is)', (e) => act('ol:insert:' + (i + 1), e.currentTarget), { 'data-ins': String(i + 1) }),
+              iconBtn('content_copy', 'Copy', async (e) => {
+                const el = e.currentTarget;
+                await api.copy(o.text);
+                el.replaceChildren(msym('check'));
+                setTimeout(() => el.replaceChildren(msym('content_copy')), 1200);
+              }, { 'data-copy': String(i + 1) }))))) : null),
       group('edit_note', 'Write and check', 0,
         h('div', { class: 'prow three' },
           h('button', { class: 'btn small', id: 'tbProofread', title: 'Proofread the report the cursor is in', onclick: (e) => act('proofread', e.currentTarget) }, msym('spellcheck'), 'Proofread'),
@@ -152,10 +168,23 @@
   // Each line is Markdown ("- **Finding**: what to check [P2 3/14/2025]");
   // the source in brackets becomes a small tag. Ticks stay while the same
   // checklist is shown.
-  let ticks = { text: null, done: new Set() };
+  let ticks = { text: null, done: new Set(), f: { p: 0, mod: '', sys: '', pri: '' } };
+  // The prior checklist. Each line carries its priority and organ system
+  // ("{high; Lungs}") and the priors it came from ("[P1 3/14/2025]"), so it
+  // can be sorted by what matters, grouped, and filtered by prior, modality,
+  // organ system and priority. A line missing a label is never hidden.
+  const PRI = { high: ['High', 'priority_high'], medium: ['Medium', 'remove'], low: ['Low', 'arrow_downward'] };
+  const PRI_ORDER = { high: 0, medium: 1, low: 2, '': 3 };
   function checklist(d) {
-    if (ticks.text !== d.text) ticks = { text: d.text, done: new Set(), only: 0 };
-    const items = d.text.split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+    const PT = window.RGPriorTags;
+    if (ticks.text !== d.text) ticks = { text: d.text, done: new Set(), f: { p: 0, mod: '', sys: '', pri: '' } };
+    let group = 'pri';
+    try { group = localStorage.getItem('rg.clGroup') || 'pri'; } catch (_) {}
+    const raw = d.text.split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+    const items = raw.map((line, i) => Object.assign({ i, line }, PT.parse(line)));
+    const known = d.priors || [];
+    const labelled = items.some((x) => x.pri || x.sys);
+
     const count = h('span', { class: 'clcount', id: 'clCount' });
     const bar = h('span', { class: 'clbar' }, h('i', {}));
     const all = h('div', { class: 'alldone' }, msym('task_alt'), 'All checked');
@@ -164,44 +193,91 @@
       bar.firstChild.style.width = (items.length ? (100 * ticks.done.size) / items.length : 0) + '%';
       all.classList.toggle('on', items.length > 0 && ticks.done.size === items.length);
     };
-    const list = h('ul', { class: 'checks' }, items.map((line, i) => {
+
+    const row = (x) => {
       const body = h('div', { class: 'ckt' });
       // inline() escapes everything; the tag is added on that escaped text.
-      body.innerHTML = window.RGMarkdown.inline(line).replace(/\s*\[(P\d[^\]<]{0,80})\]\s*$/, ' <span class="src">$1</span>');
-      const li = h('li', { class: 'ck' + (ticks.done.has(i) ? ' done' : ''), 'data-i': String(i), role: 'checkbox', 'aria-checked': ticks.done.has(i) ? 'true' : 'false',
+      body.innerHTML = window.RGMarkdown.inline(x.text).replace(/\s*\[(P\d[^\]<]{0,80})\]\s*$/, ' <span class="src">$1</span>');
+      if (x.sys && group !== 'sys') body.append(h('span', { class: 'sys' }, x.sys));
+      const tick = h('span', { class: 'tk' }, msym(ticks.done.has(x.i) ? 'check_circle' : 'radio_button_unchecked'));
+      const li = h('li', { class: 'ck' + (x.pri ? ' pri-' + x.pri : '') + (ticks.done.has(x.i) ? ' done' : ''), 'data-i': String(x.i), 'data-pri': x.pri, 'data-sys': x.sys,
+        role: 'checkbox', 'aria-checked': ticks.done.has(x.i) ? 'true' : 'false', title: x.pri ? PRI[x.pri][0] + ' priority' : null,
         onclick: () => {
-          if (ticks.done.has(i)) ticks.done.delete(i); else ticks.done.add(i);
-          li.classList.toggle('done', ticks.done.has(i));
-          li.setAttribute('aria-checked', ticks.done.has(i) ? 'true' : 'false');
-          tick.replaceChildren(msym(ticks.done.has(i) ? 'check_circle' : 'radio_button_unchecked'));
+          if (ticks.done.has(x.i)) ticks.done.delete(x.i); else ticks.done.add(x.i);
+          li.classList.toggle('done', ticks.done.has(x.i));
+          li.setAttribute('aria-checked', ticks.done.has(x.i) ? 'true' : 'false');
+          tick.replaceChildren(msym(ticks.done.has(x.i) ? 'check_circle' : 'radio_button_unchecked'));
           update();
         } });
-      const tick = h('span', { class: 'tk' }, msym(ticks.done.has(i) ? 'check_circle' : 'radio_button_unchecked'));
       li.append(tick, body);
       return li;
-    }));
+    };
+
+    // Most important first; grouped by priority or organ system on request.
+    const sorted = items.slice().sort((a, b) => PRI_ORDER[a.pri] - PRI_ORDER[b.pri] || a.i - b.i);
+    const list = h('div', { class: 'checks', id: 'clList' });
+    if (labelled && group !== 'none') {
+      const key = (x) => (group === 'sys' ? x.sys || 'Not labelled' : x.pri || '');
+      const order = group === 'sys'
+        ? [...new Set(sorted.map(key))].sort((a, b) => (PT.SYSTEMS.indexOf(a) + 99) % 99 - (PT.SYSTEMS.indexOf(b) + 99) % 99)
+        : ['high', 'medium', 'low', ''].filter((k) => sorted.some((x) => key(x) === k));
+      for (const k of order) {
+        const rows = sorted.filter((x) => key(x) === k);
+        const name = group === 'sys' ? k : k ? PRI[k][0] + ' priority' : 'Not labelled';
+        list.append(h('div', { class: 'clgroup' + (group === 'pri' && k ? ' pri-' + k : ''), 'data-g': k },
+          h('div', { class: 'clgh' }, group === 'pri' && k ? h('i', { class: 'pdot' }) : null, h('span', {}, name), h('span', { class: 'n' }, String(rows.length))),
+          h('ul', { class: 'clul' }, rows.map(row))));
+      }
+    } else list.append(h('ul', { class: 'clul' }, sorted.map(row)));
     update();
-    // With findings from more than one prior: All / P1 / P2 ... chips show
-    // just one prior's findings (one with no source tag always stays).
-    const PT = window.RGPriorTags;
-    const priors = PT.priorList(items);
-    let filter = null;
+
+    // Filters: only the ones that can tell something apart.
+    const f = ticks.f;
+    const priors = PT.priorList(raw);
+    const mods = [...new Set(items.flatMap((x) => PT.modalitiesOf(x.text, known)))];
+    const systems = PT.SYSTEMS.filter((sy) => items.some((x) => x.sys === sy));
+    const pris = ['high', 'medium', 'low'].filter((k) => items.some((x) => x.pri === k));
+    const nOf = (test) => items.filter(test).length;
+    const filters = h('div', { class: 'clfilters', id: 'clFilter' });
+    const apply = () => {
+      list.querySelectorAll('li.ck').forEach((li) => { li.hidden = !PT.passes(raw[+li.dataset.i], f, known); });
+      list.querySelectorAll('.clgroup').forEach((g) => { g.hidden = ![...g.querySelectorAll('li.ck')].some((li) => !li.hidden); });
+      filters.querySelectorAll('button[data-k]').forEach((b) => b.classList.toggle('on', String(f[b.dataset.k]) === b.dataset.v));
+      const any = f.p || f.mod || f.sys || f.pri;
+      clear.hidden = !any;
+      fit();
+    };
+    const chip = (k, v, label, title, extra) => h('button', { class: 'fchip' + (extra ? ' ' + extra : ''), 'data-k': k, 'data-v': String(v), title,
+      onclick: () => { f[k] = String(f[k]) === String(v) && v !== 0 && v !== '' ? (k === 'p' ? 0 : '') : v; apply(); } }, label);
+    const frow = (name, ...chips) => h('div', { class: 'frow' }, h('span', { class: 'flab' }, name), ...chips);
     if (priors.length > 1) {
-      const apply = () => {
-        list.querySelectorAll('li.ck').forEach((li) => { li.hidden = !PT.shows(items[+li.dataset.i], ticks.only); });
-        filter.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.p === ticks.only));
-        fit();
-      };
-      const chip = (n, label, title) => h('button', { class: 'fchip', 'data-p': String(n), title, onclick: () => { ticks.only = n; apply(); } }, label);
-      filter = h('div', { class: 'clfilter', id: 'clFilter', role: 'toolbar', 'aria-label': 'Show findings from' },
-        chip(0, 'All', 'Findings from every prior'),
-        priors.map((p) => {
-          const k = (d.priors || []).find((x) => +x.n === p.n);
-          return chip(p.n, PT.chipLabel(p, d.priors), k && k.title ? `Only findings from P${p.n}: ${k.title}` : `Only findings from prior ${p.n}`);
-        }));
-      setTimeout(apply, 0);
+      filters.append(frow('Prior', chip('p', 0, 'All', 'Findings from every prior'), priors.map((p) => {
+        const k = known.find((x) => +x.n === p.n);
+        return chip('p', p.n, PT.chipLabel(p, known), k && k.title ? `Only findings from P${p.n}: ${k.title}` : `Only findings from prior ${p.n}`);
+      })));
     }
-    return h('div', { class: 'cl' }, h('div', { class: 'clhead' }, count, bar), filter, list, all);
+    if (mods.length > 1) {
+      filters.append(frow('Modality', chip('mod', '', 'All', 'Every modality'),
+        mods.map((m) => chip('mod', m, `${m} ${nOf((x) => PT.modalitiesOf(x.text, known).includes(m))}`, `Only findings from ${m} priors`))));
+    }
+    if (pris.length > 1) {
+      filters.append(frow('Priority', chip('pri', '', 'All', 'Every priority'),
+        pris.map((k) => chip('pri', k, `${PRI[k][0]} ${nOf((x) => x.pri === k)}`, `Only ${PRI[k][0].toLowerCase()} priority`, 'pc-' + k))));
+    }
+    if (systems.length > 1) {
+      filters.append(frow('System', chip('sys', '', 'All', 'Every organ system'),
+        systems.map((sy) => chip('sys', sy, `${sy} ${nOf((x) => x.sys === sy)}`, `Only ${sy}`))));
+    }
+    const clear = h('button', { class: 'linkbtn', id: 'clClear', hidden: true, onclick: () => { Object.assign(f, { p: 0, mod: '', sys: '', pri: '' }); apply(); } }, 'Clear filters');
+    // How the list is laid out: by priority (default), by organ system, or a plain list.
+    const groupSeg = labelled ? h('div', { class: 'clgroupby', role: 'radiogroup', 'aria-label': 'Group by' }, h('span', { class: 'flab' }, 'Group'),
+      [['pri', 'Priority'], ['sys', 'System'], ['none', 'None']].map(([v, label]) => h('button', { class: 'fchip' + (group === v ? ' on' : ''), 'data-group': v, role: 'radio', 'aria-checked': String(group === v),
+        onclick: () => { try { localStorage.setItem('rg.clGroup', v); } catch (_) {} render(); } }, label)), clear) : null;
+    if (!labelled) filters.append(clear);
+    // A line of the priorities, as coloured counts.
+    const tally = pris.length ? h('div', { class: 'cltally', id: 'clTally' }, pris.map((k) => h('span', { class: 'tal pri-' + k }, h('i', { class: 'pdot' }), `${nOf((x) => x.pri === k)} ${PRI[k][0].toLowerCase()}`))) : null;
+    setTimeout(apply, 0);
+    return h('div', { class: 'cl' }, h('div', { class: 'clhead' }, count, bar), tally, filters.childNodes.length ? filters : null, groupSeg, list, all);
   }
 
   // ------------------------------------------------------------ pick

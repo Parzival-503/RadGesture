@@ -107,6 +107,10 @@ global g_PriorBoundList  := ""
 global g_PriorBinShown   := false
 global g_PriorAtStartup  := 1    ; the floating Priors toolbar (Settings > AI tools can hide it)
 global g_PriorListText   := ""   ; the last checklist, for Insert / Copy
+global g_PlHdr           := ""   ; the last checklist's heading, line and Markdown,
+global g_PlSub           := ""   ;   kept until the priors are emptied so the
+global g_PlMd            := ""   ;   toolbar can show it again
+global g_OneLiners       := []   ; one-liners made for this patient: {flavor, text}, one per kind
 
 ; Chart bin for the one-liner: pieces of the chart copied one by one, turned
 ; into one one-liner together, then emptied. Same idle expiry as the priors.
@@ -2230,8 +2234,26 @@ PriorExpireCheck() {
         return false
     g_Priors := []
     g_PriorLast := ""
+    PriorListForget()
     UpdatePriorBin()
     return true
+}
+
+; The kept checklist goes with the priors it was made from.
+PriorListForget() {
+    global g_PriorListText, g_PlHdr, g_PlSub, g_PlMd
+    g_PriorListText := "", g_PlHdr := "", g_PlSub := "", g_PlMd := ""
+}
+
+; Show the last checklist again (the toolbar's Show), as it was.
+PriorListShow() {
+    global g_PriorListText, g_PlHdr, g_PlSub, g_PlMd
+    if (g_PlMd = "") {
+        Notify("No checklist yet: add the priors, then Checklist.", 2500)
+        return
+    }
+    if !PriorListCard(g_PlHdr, g_PlSub, g_PriorListText, "", g_PlMd)
+        Notify("Could not show the checklist. Make it again with Checklist.", 2500)
 }
 
 ; Ctrl+C in a console or terminal window stops whatever is running there
@@ -2415,6 +2437,7 @@ PriorClear() {
     global g_Priors, g_PriorLast
     g_Priors := []
     g_PriorLast := ""
+    PriorListForget()
     UpdatePriorBin()
     Notify("Prior checklist: list emptied", 1200)
 }
@@ -2537,7 +2560,7 @@ return
 ; order added, and then a box asks whether to empty the bin. Nothing is sent anywhere
 ; until the one-liner is made.
 ChartExpireCheck() {
-    global g_Chart, g_ChartLast, g_PriorExpireMin
+    global g_Chart, g_ChartLast, g_PriorExpireMin, g_OneLiners
     if (g_Chart.Length() = 0 || g_PriorExpireMin <= 0 || g_ChartLast = "")
         return false
     idle := A_Now
@@ -2546,12 +2569,13 @@ ChartExpireCheck() {
         return false
     g_Chart := []
     g_ChartLast := ""
+    g_OneLiners := []
     UpdatePriorBin()
     return true
 }
 
 ChartAdd() {
-    global g_Chart, g_ChartLast
+    global g_Chart, g_ChartLast, g_OneLiners
     ChartAskClose()
     expired := ChartExpireCheck()
     text := CaptureText(src)
@@ -2565,6 +2589,9 @@ ChartAdd() {
             return
         }
     }
+    ; The first piece of chart text starts a new patient: last one's one-liners go.
+    if (g_Chart.Length() = 0)
+        g_OneLiners := []
     g_Chart.Push({ text: text, added: A_Now })
     g_ChartLast := A_Now
     PriorBinRefresh()
@@ -2576,10 +2603,11 @@ ChartAdd() {
 }
 
 ChartClear(quiet := false) {
-    global g_Chart, g_ChartLast
+    global g_Chart, g_ChartLast, g_OneLiners
     ChartAskClose()
     g_Chart := []
     g_ChartLast := ""
+    g_OneLiners := []
     UpdatePriorBin()
     if (!quiet)
         Notify("Chart text emptied", 1200)
@@ -2606,14 +2634,21 @@ return
 ; The hub's toolbar: what it shows (each prior's date and exam, each chart
 ; piece's first words). Its buttons come back as prior:/chart: actions.
 ToolbarPush(visible) {
-    global g_Priors, g_Chart, g_ToolbarOn
+    global g_Priors, g_Chart, g_ToolbarOn, g_OneLiners, g_PlMd
     j := "{""t"":""toolbar"",""visible"":" . (visible ? "true" : "false") . ",""priors"":["
     for i, p in g_Priors
         j .= (i > 1 ? "," : "") . "{""peek"":" . JsonAscii(PriorPeek(p)) . "}"
     j .= "],""chart"":["
     for i, p in g_Chart
         j .= (i > 1 ? "," : "") . "{""peek"":" . JsonAscii(SubStr(RegExReplace(p.text, "\s+", " "), 1, 120)) . "}"
-    j .= "]}"
+    j .= "],""oneliners"":["
+    for i, o in g_OneLiners
+        j .= (i > 1 ? "," : "") . "{""label"":" . JsonAscii(FlavorName(o.flavor)) . ",""text"":" . JsonAscii(o.text) . "}"
+    nCk := 0
+    Loop, Parse, g_PlMd, `n
+        if (Trim(A_LoopField) != "")
+            nCk += 1
+    j .= "],""checklist"":" . nCk . "}"
     ok := HubUi(j)
     g_ToolbarOn := ok && visible
     HubPollRefresh()
@@ -2680,12 +2715,14 @@ PriorChecklist() {
     . "`n- recommendations the priors made (follow-up imaging, correlation)"
     . "`n- incidentals that were mentioned"
     . "`n`nRULES:"
-    . "`n- 3 to 8 lines. Fewer if the priors contain little. Never more than 8."
-    . "`n- Write Markdown, one finding per line, exactly like this: '- **Finding in 2 to 5 words**: what to check or compare, at most about 18 words [P1 3/14/2025]'. Bold only the finding name."
+    . "`n- 3 to 10 lines. Fewer if the priors contain little. Never more than 10."
+    . "`n- Write Markdown, one finding per line, exactly like this: '- {high; Lungs} **Finding in 2 to 5 words**: what to check or compare, at most about 18 words [P1 3/14/2025]'. Bold only the finding name."
+    . "`n- Start every line with its priority and organ system in braces, {priority; system}. Priority: high = possibly malignant, new or growing, or a recommendation still pending; medium = a known finding to measure or compare; low = stable, benign, incidental with no follow-up, or resolved. System: exactly one of Lungs, Pleura, Heart & vessels, Mediastinum, Lymph nodes, Liver, Gallbladder & bile ducts, Pancreas, Spleen, Adrenals, Kidneys & urinary, Bowel, Peritoneum, Pelvic organs, Breast, Thyroid & neck, Brain & spine, Bones, Soft tissues, Lines & devices, Other."
+    . "`n- Order the lines high priority first, then medium, then low."
     . "`n- End each line with its source in square brackets, with that prior's exam date from its heading when known, e.g. [P2 1/5/2024] or [P1 3/14/2025, P2 1/5/2024]."
     . "`n`nDATES: each prior's heading gives its exam date when one was found, and which prior is the most recent. Findings change between exams:"
     . "`n- When a finding appears in more than one prior, go by the MOST RECENT prior that mentions it: its latest size and status. Give the trend when sizes changed, e.g. '6 mm (P2 1/5/2024) to 8 mm (P1 3/14/2025)'."
-    . "`n- A finding that a later prior calls resolved or no longer seen stays on the list, short, marked resolved and placed last, e.g. '- **RUL nodule (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]'. Never ask to measure or follow up a finding that has resolved."
+    . "`n- A finding that a later prior calls resolved or no longer seen stays on the list, short, marked resolved, low priority and placed last, e.g. '- {low; Lungs} **RUL nodule (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]'. Never ask to measure or follow up a finding that has resolved."
     . "`n- A recommendation already carried out on a later prior (the follow-up CT was done) is not repeated as pending."
     . "`n- When a date is missing, do not guess one; use the order the priors were given."
     . "`n- Put what the new exam can actually assess first. If the new exam title is known, skip findings in body parts it does not cover unless they are clinically important."
@@ -2810,10 +2847,10 @@ ShowPriorList(examTitle, nPriors, text, err) {
             if !RegExMatch(pl_ln, "^(?:[-*\x{2022}]|\d+[.)])\s+(.+)$", pl_m)
                 continue
             pl_md .= (pl_md = "" ? "" : "`n") . "- " . pl_m1
-            pl_body .= (pl_body = "" ? "" : "`n") . "-  " . RegExReplace(pl_m1, "\*\*|__|``", "")
+            pl_body .= (pl_body = "" ? "" : "`n") . "-  " . RegExReplace(RegExReplace(pl_m1, "^\{[^}]{0,80}\}\s*"), "\*\*|__|``", "")
         }
         if (pl_body = "") {
-            pl_body := RegExReplace(text, "\*\*|__|``", "")
+            pl_body := RegExReplace(RegExReplace(text, "m)^(\s*(?:[-*]\s+)?)\{[^}]{0,80}\}\s*", "$1"), "\*\*|__|``", "")
             pl_md := text
         }
     }
@@ -2823,6 +2860,10 @@ ShowPriorList(examTitle, nPriors, text, err) {
     pl_order := PriorOrder(true)
     pl_sub := "From " . nPriors . " prior" . (nPriors = 1 ? "" : "s") . (pl_order != "" ? ", newest first: " . pl_order : "") . "  |  " . pl_now
     g_PriorListText := (err != "") ? "" : pl_body
+    if (err = "" && pl_md != "") {
+        g_PlHdr := pl_hdr, g_PlSub := pl_sub, g_PlMd := pl_md
+        UpdatePriorBin()
+    }
     if (PriorListCard(pl_hdr, pl_sub, g_PriorListText, err, pl_md))
         return
 
@@ -3483,7 +3524,7 @@ PanicTeardown(reason := "") {
 }
 
 RunFlavor(flavor) {
-    global g_PendingText, g_SavedClip, g_Busy, g_FromChart
+    global g_PendingText, g_SavedClip, g_Busy, g_FromChart, g_OneLiners
     Toast("Generating " . flavor . " one-liner...", "info", 0)  ; persistent toast
 
     ; Extraction only, no creative gap-filling with dates. (No temperature:
@@ -3500,6 +3541,12 @@ RunFlavor(flavor) {
 
     ; Success: replace clipboard with the one-liner
     Clipboard := StripPreamble(result.text)
+    ; Kept on the toolbar for this patient (one per kind), so copying
+    ; something else never loses it. One made from freshly copied text,
+    ; not the chart pieces, is a new patient: it replaces the list.
+    if (!g_FromChart)
+        g_OneLiners := []
+    OneLinerKeep(flavor, Clipboard)
     if (g_FromChart) {
         ; Made from the chart bin: ask before emptying it, since the same
         ; pieces may be wanted for another kind of one-liner.
@@ -3511,6 +3558,20 @@ RunFlavor(flavor) {
     g_Busy := false
     g_PendingText := ""
     g_SavedClip := ""  ; we kept the one-liner; don't restore old content later
+}
+
+OneLinerKeep(flavor, text) {
+    global g_OneLiners
+    if (Trim(text) = "")
+        return
+    for i, o in g_OneLiners {
+        if (o.flavor = flavor) {
+            g_OneLiners.RemoveAt(i)
+            break
+        }
+    }
+    g_OneLiners.Push({ flavor: flavor, text: text })
+    UpdatePriorBin()
 }
 
 ; After a one-liner made from the chart pieces: a small box above the toast
@@ -3547,7 +3608,7 @@ ChartAskEmpty() {
 ChartAskCard(n) {
     global g_ChartAskHub
     j := "{""t"":""card"",""kind"":""ask"",""icon"":""playlist_remove"",""title"":""Empty the chart text?"",""sub"":" . JsonAscii(n . " piece" . (n = 1 ? "" : "s") . " made this one-liner")
-        . ",""text"":""Empty it for the next patient, or keep it to make another kind of one-liner from the same text."""
+        . ",""text"":""Empty it (and the one-liners kept on the toolbar) for the next patient, or keep it to make another kind of one-liner from the same text."""
         . ",""buttons"":[{""id"":""chart:clear"",""label"":""Empty it"",""icon"":""delete_sweep"",""primary"":true},{""id"":""chart:keep"",""label"":""Keep for another"",""icon"":""bookmark""}]}"
     if !HubUi(j)
         return false
@@ -3566,6 +3627,16 @@ ChartAskClose() {
         Gui, ChartAsk:Destroy
         g_ChartAskHwnd := 0
     }
+}
+
+FlavorName(flavor) {
+    if (flavor = "full")
+        return "Full"
+    if (flavor = "oncologic")
+        return "Oncologic"
+    if (flavor = "treatment")
+        return "Treatment timeline"
+    return flavor
 }
 
 FlavorLabel(flavor) {
@@ -4043,7 +4114,7 @@ HubRequest(method, path, timeoutMs := 400, body := "") {
 
 ; What the ring asked for. Ids match "helper:<id>" in the hub's menu.json.
 RunHubAction(a) {
-    global g_Busy, g_DirectFlavor, g_ToolbarOn, g_ImpLastText, g_ChartAskHub
+    global g_Busy, g_DirectFlavor, g_ToolbarOn, g_ImpLastText, g_ChartAskHub, g_OneLiners
     ; Let the trigger keys come up first, so Ctrl isn't still held when the
     ; tool sends Ctrl+A / Ctrl+C.
     KeyWait, Control, T1
@@ -4114,6 +4185,13 @@ RunHubAction(a) {
         ToolbarHide()
     } else if (a = "priorlist:insert") {
         PriorListPaste()
+    } else if (a = "priorlist:show") {
+        PriorListShow()
+    } else if (SubStr(a, 1, 10) = "ol:insert:") {
+        ; A kept one-liner, pasted where the cursor is (the toolbar never takes focus).
+        n := SubStr(a, 11) + 0
+        if (n >= 1 && n <= g_OneLiners.Length())
+            PasteIntoReport(g_OneLiners[n].text, "One-liner")
     } else if (a = "imp:insert") {
         PasteIntoReport(g_ImpLastText, "Impression")
     } else if (a = "imp:oe") {

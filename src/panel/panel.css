@@ -96,7 +96,8 @@ body.pn-toast .pnshell { border-radius: 12px; }
 .clhead { display: flex; align-items: center; gap: 10px; margin: 0 2px 8px; font-size: 11.5px; color: var(--ink-3); font-weight: 600; }
 .clbar { flex: 1; height: 4px; border-radius: 4px; background: var(--line-hi); overflow: hidden; }
 .clbar i { display: block; height: 100%; width: 0; background: var(--good); border-radius: 4px; transition: width .25s ease; }
-.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.checks { display: flex; flex-direction: column; gap: 10px; }
+.clul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .ck { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); cursor: pointer; transition: background .12s, opacity .2s, border-color .12s; }
 .ck:hover { background: var(--card-hi); }
 .ck .tk { flex: none; color: var(--ink-3); margin-top: 1px; }
@@ -128,3 +129,39 @@ body.pn-secret .acts { justify-content: flex-end; }
 .fchip.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .ck[hidden] { display: none; }
 .prow.three > .btn { flex: 1 1 0; min-width: 0; justify-content: center; padding-left: 4px; padding-right: 4px; gap: 4px; }
+
+/* Priority: a coloured edge on each finding, high first. */
+.ck { border-left-width: 3px; }
+.ck.pri-high { border-left-color: var(--bad); }
+.ck.pri-medium { border-left-color: var(--warn); }
+.ck.pri-low { border-left-color: color-mix(in srgb, var(--ink-3) 70%, transparent); }
+.ck .sys { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--ink-2); background: var(--well); border: 1px solid var(--line); white-space: nowrap; vertical-align: 1px; }
+.pdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.pri-high .pdot { background: var(--bad); }
+.pri-medium .pdot { background: var(--warn); }
+.pri-low .pdot { background: color-mix(in srgb, var(--ink-3) 80%, transparent); }
+.cltally { display: flex; gap: 12px; margin: -2px 2px 8px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.cltally .tal { display: inline-flex; align-items: center; gap: 5px; }
+.clfilters { display: flex; flex-direction: column; gap: 5px; margin: 0 2px 8px; }
+.frow, .clgroupby { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.clgroupby { margin: 0 2px 10px; }
+.flab { width: 58px; flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.fchip.pc-high.on { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.fchip.pc-medium.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.clgroupby .linkbtn, .clfilters .linkbtn { margin-left: auto; }
+.clgroup[hidden] { display: none; }
+.clgh { display: flex; align-items: center; gap: 7px; margin: 2px 2px 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.clgh .n { color: var(--ink-3); font-weight: 600; }
+
+/* Kept results on the toolbar: the last checklist, this patient's one-liners. */
+.kept { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: var(--well); border: 1px solid var(--line-hi); font-size: 12.5px; color: var(--ink-2); }
+.kept:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.kept .msym { font-size: 18px; color: var(--accent); }
+.kept b { color: var(--ink); font-weight: 650; }
+.kept .go { margin-left: auto; color: var(--accent); font-weight: 600; }
+.olist { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.olh { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 0 2px; }
+.oli { display: flex; align-items: flex-start; gap: 6px; padding: 6px 6px 6px 10px; border-radius: 9px; background: var(--well); border: 1px solid var(--line); }
+.olt { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
+.olt b { color: var(--accent); font-weight: 650; }
+.olb { display: flex; flex-direction: column; gap: 2px; flex: none; }
