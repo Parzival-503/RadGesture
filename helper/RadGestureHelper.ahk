@@ -2346,6 +2346,15 @@ PriorTitle(text) {
     return ""
 }
 
+; Is this prior a PET (PET-CT, FDG, PSMA, DOTATATE)? By its exam line, or,
+; with none, by its first lines; a CT that only compares with a PET is not one.
+PriorIsPet(p) {
+    static re := "i)\bPET\b|\bFDG\b|\bPSMA\b|\bDOTATATE\b|\bPET/CT\b|\bPET-CT\b"
+    if (p.title != "")
+        return RegExMatch(p.title, re) > 0
+    return RegExMatch(SubStr(p.text, 1, 160), re) > 0
+}
+
 ; What the toolbar shows for a prior: its date and exam, else its first words.
 PriorPeek(p) {
     t := (p.title != "") ? p.title : SubStr(RegExReplace(p.text, "\s+", " "), 1, 90)
@@ -2707,6 +2716,26 @@ PriorChecklist() {
 
     examTitle := ReadExamTitle()
 
+    ; With a PET among the priors the checklist follows the PET report's own
+    ; lesion numbers; otherwise it ranks the findings by importance.
+    petList := ""
+    for i, p in g_Priors
+        if (PriorIsPet(p))
+            petList .= (petList = "" ? "" : ", ") . "P" . i
+    if (petList != "")
+        placeRules := ""
+        . "`n- Start every line with its place and organ system in braces, {place; system}."
+        . "`n- PET PRIORS (" . petList . "): the lesions follow the PET report. Use the most recent PET prior. If it numbers its lesions (Lesion 1, #1, target lesion 1, 1., and so on), write each as {L1; system}, {L2; system}, with exactly the PET report's own numbers, and list them in that order, lesion 1 first. If it does not number them, number them L1, L2, ... in the order the PET report describes them (its impression first, else its findings). Never renumber, merge or reorder the PET's lesions, and never rank them by your own judgement."
+        . "`n- Everything else, including findings only on non-PET priors and the PET's stable, benign or incidental findings, comes after the lesions as {other; system}, most useful first."
+        . "`n- A lesion the most recent PET calls resolved keeps its number and its place, marked resolved."
+    else
+        placeRules := ""
+        . "`n- Start every line with its place and organ system in braces, {place; system}."
+        . "`n- Number the findings that need attention on the new exam by how much they matter, {1; system} first: possible cancer or a new or growing finding, then a recommendation still pending, then a known finding to measure or compare. List them in that order."
+        . "`n- Everything else (stable, benign, incidental with no follow-up, resolved) comes after them as {other; system}."
+    placeRules .= "`n- System: exactly one of Lungs, Pleura, Heart & vessels, Mediastinum, Lymph nodes, Liver, Gallbladder & bile ducts, Pancreas, Spleen, Adrenals, Kidneys & urinary, Bowel, Peritoneum, Pelvic organs, Breast, Thyroid & neck, Brain & spine, Bones, Soft tissues, Lines & devices, Other."
+    ChecklistLog(petList != "" ? "pet-order" : "ranked")
+
     systemPrompt := ""
     . "You help a radiologist who is about to read a NEW exam. You are given one or more PRIOR reports for the same patient, labelled P1, P2, and so on, and the title of the new exam if it is known. The priors are numbered newest first: P1 is the most recent prior, P2 the one before it, and so on (priors with no date found come last)."
     . "`n`nWrite a VERY SHORT checklist of things to double-check on the new exam so nothing from the priors gets missed:"
@@ -2715,14 +2744,13 @@ PriorChecklist() {
     . "`n- recommendations the priors made (follow-up imaging, correlation)"
     . "`n- incidentals that were mentioned"
     . "`n`nRULES:"
-    . "`n- 3 to 10 lines. Fewer if the priors contain little. Never more than 10."
-    . "`n- Write Markdown, one finding per line, exactly like this: '- {high; Lungs} **Finding in 2 to 5 words**: what to check or compare, at most about 18 words [P1 3/14/2025]'. Bold only the finding name."
-    . "`n- Start every line with its priority and organ system in braces, {priority; system}. Priority: high = possibly malignant, new or growing, or a recommendation still pending; medium = a known finding to measure or compare; low = stable, benign, incidental with no follow-up, or resolved. System: exactly one of Lungs, Pleura, Heart & vessels, Mediastinum, Lymph nodes, Liver, Gallbladder & bile ducts, Pancreas, Spleen, Adrenals, Kidneys & urinary, Bowel, Peritoneum, Pelvic organs, Breast, Thyroid & neck, Brain & spine, Bones, Soft tissues, Lines & devices, Other."
-    . "`n- Order the lines high priority first, then medium, then low."
+    . "`n- 3 to 10 lines. Fewer if the priors contain little. Never more than 10, except that every numbered lesion of a PET prior gets its own line."
+    . "`n- Write Markdown, one finding per line, exactly like this: '- " . (petList != "" ? "{L1; Liver}" : "{1; Lungs}") . " **Finding in 2 to 5 words**: what to check or compare, at most about 18 words [P1 3/14/2025]'. Bold only the finding name."
+    . placeRules
     . "`n- End each line with its source in square brackets, with that prior's exam date from its heading when known, e.g. [P2 1/5/2024] or [P1 3/14/2025, P2 1/5/2024]."
     . "`n`nDATES: each prior's heading gives its exam date when one was found, and which prior is the most recent. Findings change between exams:"
     . "`n- When a finding appears in more than one prior, go by the MOST RECENT prior that mentions it: its latest size and status. Give the trend when sizes changed, e.g. '6 mm (P2 1/5/2024) to 8 mm (P1 3/14/2025)'."
-    . "`n- A finding that a later prior calls resolved or no longer seen stays on the list, short, marked resolved, low priority and placed last, e.g. '- {low; Lungs} **RUL nodule (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]'. Never ask to measure or follow up a finding that has resolved."
+    . "`n- A finding that a later prior calls resolved or no longer seen stays on the list, short, marked resolved and placed last (unless it is a numbered PET lesion, which keeps its number), e.g. '- {other; Lungs} **RUL nodule (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]'. Never ask to measure or follow up a finding that has resolved."
     . "`n- A recommendation already carried out on a later prior (the follow-up CT was done) is not repeated as pending."
     . "`n- When a date is missing, do not guess one; use the order the priors were given."
     . "`n- Put what the new exam can actually assess first. If the new exam title is known, skip findings in body parts it does not cover unless they are clinically important."
@@ -2830,6 +2858,16 @@ PostClaude(systemPrompt, userMsg, maxTokens, effort := "low", model := "") {
 }
 
 ; The checklist window. Never takes focus; stays until closed.
+; A checklist line for the report: no label, no Markdown; a PET lesion keeps
+; its number ("Lesion 2: ..."), like the card's priortags.plain().
+ChecklistPlain(line) {
+    if RegExMatch(line, "i)^\{\s*L(?:esion)?\s*#?\s*(\d{1,2})\s*(?:;[^}]{0,80})?\}\s*", cp_m)
+        line := "Lesion " . cp_m1 . ": " . SubStr(line, StrLen(cp_m) + 1)
+    else
+        line := RegExReplace(line, "^\{[^}]{0,80}\}\s*")
+    return RegExReplace(line, "\*\*|__|``", "")
+}
+
 ShowPriorList(examTitle, nPriors, text, err) {
     global
 
@@ -2847,10 +2885,10 @@ ShowPriorList(examTitle, nPriors, text, err) {
             if !RegExMatch(pl_ln, "^(?:[-*\x{2022}]|\d+[.)])\s+(.+)$", pl_m)
                 continue
             pl_md .= (pl_md = "" ? "" : "`n") . "- " . pl_m1
-            pl_body .= (pl_body = "" ? "" : "`n") . "-  " . RegExReplace(RegExReplace(pl_m1, "^\{[^}]{0,80}\}\s*"), "\*\*|__|``", "")
+            pl_body .= (pl_body = "" ? "" : "`n") . "-  " . ChecklistPlain(pl_m1)
         }
         if (pl_body = "") {
-            pl_body := RegExReplace(RegExReplace(text, "m)^(\s*(?:[-*]\s+)?)\{[^}]{0,80}\}\s*", "$1"), "\*\*|__|``", "")
+            pl_body := RegExReplace(RegExReplace(RegExReplace(text, "im)^(\s*(?:[-*]\s+)?)\{\s*L(?:esion)?\s*#?\s*(\d{1,2})\s*(?:;[^}]{0,80})?\}\s*", "$1Lesion $2: "), "m)^(\s*(?:[-*]\s+)?)\{[^}]{0,80}\}\s*", "$1"), "\*\*|__|``", "")
             pl_md := text
         }
     }

@@ -68,12 +68,16 @@
   }
 
   // ---------------------------------------------------------------- labels
-  // Each checklist line starts with its priority and organ system:
-  // "- {high; Lungs} **RUL nodule**: ... [P1 3/14/2025]". A line without the
-  // label still works: it has no priority or system and shows under every
-  // filter.
+  // Each checklist line starts with its place and organ system:
+  //   "{L2; Liver}"    lesion 2 as the PET report numbers it (priors with a PET)
+  //   "{1; Lungs}"     the most important finding (no PET: ranked by importance)
+  //   "{other; Bones}" everything else: stable, benign, incidental, resolved
+  // followed by "**Finding**: what to check [P1 3/14/2025]". A line without
+  // the label still works: it has no place or system and shows under every
+  // filter. Older lists said {high|medium|low; ...}; high and medium read as
+  // key findings, low as other.
 
-  const PRIORITIES = ['high', 'medium', 'low'];
+  const PRIORITIES = ['key', 'other'];
   const SYSTEMS = ['Lungs', 'Pleura', 'Heart & vessels', 'Mediastinum', 'Lymph nodes', 'Liver', 'Gallbladder & bile ducts',
     'Pancreas', 'Spleen', 'Adrenals', 'Kidneys & urinary', 'Bowel', 'Peritoneum', 'Pelvic organs', 'Breast',
     'Thyroid & neck', 'Brain & spine', 'Bones', 'Soft tissues', 'Lines & devices', 'Other'];
@@ -99,14 +103,39 @@
     return 'Other';
   }
 
-  // { pri: 'high'|'medium'|'low'|'', sys: 'Lungs'|''|..., text: the line without its label }
+  // The first part of a label: { pri: 'key'|'other'|'', rank: n or 0, lesion: true for a PET lesion }.
+  function place(word) {
+    const w = String(word || '').trim().toLowerCase();
+    let m = /^(?:l|lesion|les)\s*#?\s*(\d{1,2})$/.exec(w);
+    if (m && +m[1] > 0) return { pri: 'key', rank: +m[1], lesion: true };
+    m = /^#?\s*(\d{1,2})$/.exec(w);
+    if (m && +m[1] > 0) return { pri: 'key', rank: +m[1], lesion: false };
+    if (/^(other|low|minor|rest)$/.test(w)) return { pri: 'other', rank: 0, lesion: false };
+    if (/^(high|medium|moderate|urgent|critical|key)$/.test(w)) return { pri: 'key', rank: 0, lesion: false };
+    return null;
+  }
+
+  // { pri: 'key'|'other'|'', rank, lesion, sys: 'Lungs'|''|..., text: the line without its label }
   function parse(line) {
     const raw = String(line || '').trim();
     const m = /^\{\s*([^;}]*?)\s*(?:;\s*([^}]*?)\s*)?\}\s*/.exec(raw);
-    if (!m) return { pri: '', sys: '', text: raw };
-    let pri = m[1].toLowerCase(), sys = m[2] || '';
-    if (!PRIORITIES.includes(pri)) { if (pri === 'moderate') pri = 'medium'; else if (/^(urgent|critical)$/.test(pri)) pri = 'high'; else { sys = sys || m[1]; pri = ''; } }
-    return { pri, sys: normSystem(sys), text: raw.slice(m[0].length) };
+    if (!m) return { pri: '', rank: 0, lesion: false, sys: '', text: raw };
+    const pl = place(m[1]);
+    const sys = pl ? m[2] || '' : m[2] || m[1];
+    return Object.assign({ pri: '', rank: 0, lesion: false }, pl || {}, { sys: normSystem(sys), text: raw.slice(m[0].length) });
+  }
+
+  // The order the card shows: PET lesions by their number, then the other
+  // numbered findings, then key findings with no number, then the rest, then
+  // lines with no label; ties keep the order the lines came in.
+  function sortKey(x) {
+    const band = x.pri === 'key' ? (x.lesion ? 0 : x.rank ? 1 : 2) : x.pri === 'other' ? 3 : 4;
+    return band * 1000 + (x.rank || 0);
+  }
+
+  // What a numbered line is called on the card: "Lesion 2" or "2".
+  function placeLabel(x) {
+    return x.rank ? (x.lesion ? 'Lesion ' + x.rank : String(x.rank)) : '';
   }
 
   // The modalities a line's priors were: ['PET', 'CT']. known as in chipLabel.
@@ -131,10 +160,12 @@
     return true;
   }
 
-  // Plain text for the report: no label, no Markdown.
+  // Plain text for the report: no label, no Markdown; a PET lesion keeps
+  // its number ("Lesion 2: Segment 7 lesion: ...").
   function plain(line) {
-    return parse(line).text.replace(/\*\*|__|`/g, '');
+    const L = parse(line);
+    return (L.lesion ? 'Lesion ' + L.rank + ': ' : '') + L.text.replace(/\*\*|__|`/g, '');
   }
 
-  return { priorsOf, priorList, shows, modality, chipLabel, parse, normSystem, modalitiesOf, passes, plain, PRIORITIES, SYSTEMS };
+  return { priorsOf, priorList, shows, modality, chipLabel, parse, normSystem, modalitiesOf, passes, plain, sortKey, placeLabel, PRIORITIES, SYSTEMS };
 });

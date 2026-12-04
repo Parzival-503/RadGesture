@@ -858,18 +858,29 @@ published work.
   not collide with settings.css (it is loaded too): `.shell`, `.mini`, `.row`
   and `.card` did, and laid the toolbar out sideways.
 - **The checklist is stratified** (owner, 2026-12-04: "better organization...
-  modality, organ system, importance"). The prompt has every line start
-  with `{priority; system}` (high = possibly malignant, new / growing or a
-  pending recommendation; medium = known, to measure / compare; low =
-  stable, benign, incidental, resolved; one of a fixed list of organ
-  systems), high first, 3 to 10 lines. `priortags.parse()` reads it (any
-  sensible spelling: "GI" = Bowel, "mediastinal nodes" = Lymph nodes),
-  `passes()` filters, `plain()` strips it (the helper's Copy / Insert text
-  strips it too). The card: a coloured edge per priority, a tally,
-  **Group** Priority (default, remembered) / System / None, and filter rows
-  Prior / Modality (from each prior's title) / Priority / System, each
-  shown only when it can tell findings apart, with counts; a line missing
-  a label or a tag is never hidden. Tested (`test/priortags.test.js`, e2e).
+  modality, organ system, importance"). Every line starts with
+  `{place; system}`; `priortags.parse()` reads it (any sensible spelling:
+  "GI" = Bowel, "mediastinal nodes" = Lymph nodes), `passes()` filters,
+  `plain()` strips it (the helper's `ChecklistPlain()` does the same for
+  Copy / Insert). **The place follows the PET** (owner, same day: the first
+  cut's high / medium / low had "no rhyme or reason"; PET reports number
+  their lesions 1, 2, 3, 4 and that is the order he reads them in): when a
+  prior is a PET (`PriorIsPet()`: PET / FDG / PSMA / DOTATATE in its exam
+  line, else its first lines), the lesions are `{L1; ...}`, `{L2; ...}` with
+  the most recent PET's own numbers (or its order of description when it
+  numbers none), never re-ranked; with no PET the findings that matter are
+  ranked `{1; ...}`, `{2; ...}` by importance. Everything else is
+  `{other; ...}` (the "low" he found sensible). Old `high/medium/low` lists
+  still read (key / other). The card: a number badge ("Lesion 2" / "2"), an
+  accent edge on numbered lines, a tally ("4 lesions  2 other"), **Group**
+  Order (default: "Lesions, as numbered on the PET" / "Most important
+  first", then "Also check" with a PET, then "Other") / System / None, and
+  filter rows Prior / Modality (from each prior's title) / Show (lesions or
+  key / other) / System, each shown only when it can tell findings apart,
+  with counts; a line missing a label or a tag is never hidden. Copy and
+  Insert keep a lesion's number ("Lesion 2: ..."). Status logs
+  `checklist:pet-order` or `checklist:ranked`. Tested
+  (`test/priortags.test.js`, e2e with a PET and a non-PET card).
   **Folded by default** (owner: "so it doesn't take so much real estate"):
   one line of priority counts and a **Filters** button (a badge counts the
   filters on); open, it holds the filter rows and Group. Open / folded is

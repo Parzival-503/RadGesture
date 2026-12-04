@@ -169,12 +169,12 @@
   // the source in brackets becomes a small tag. Ticks stay while the same
   // checklist is shown.
   let ticks = { text: null, done: new Set(), f: { p: 0, mod: '', sys: '', pri: '' } };
-  // The prior checklist. Each line carries its priority and organ system
-  // ("{high; Lungs}") and the priors it came from ("[P1 3/14/2025]"), so it
-  // can be sorted by what matters, grouped, and filtered by prior, modality,
-  // organ system and priority. A line missing a label is never hidden.
-  const PRI = { high: ['High', 'priority_high'], medium: ['Medium', 'remove'], low: ['Low', 'arrow_downward'] };
-  const PRI_ORDER = { high: 0, medium: 1, low: 2, '': 3 };
+  // The prior checklist. Each line carries its place and organ system and
+  // the priors it came from ("[P1 3/14/2025]"). Its place is a PET lesion's
+  // own number when the priors include a PET ("{L2; Liver}"), else a rank by
+  // importance ("{1; Lungs}"), else "other". The card lists them in that
+  // order, groups them, and filters by prior, modality, organ system and
+  // key / other. A line missing a label is never hidden.
   function checklist(d) {
     const PT = window.RGPriorTags;
     if (ticks.text !== d.text) ticks = { text: d.text, done: new Set(), f: { p: 0, mod: '', sys: '', pri: '' } };
@@ -184,6 +184,9 @@
     const items = raw.map((line, i) => Object.assign({ i, line }, PT.parse(line)));
     const known = d.priors || [];
     const labelled = items.some((x) => x.pri || x.sys);
+    const pet = items.some((x) => x.lesion);
+    // What the two kinds are called: with a PET the key findings are its lesions.
+    const PRI = { key: pet ? 'Lesions' : 'Key', other: 'Other' };
 
     const count = h('span', { class: 'clcount', id: 'clCount' });
     const bar = h('span', { class: 'clbar' }, h('i', {}));
@@ -199,9 +202,11 @@
       // inline() escapes everything; the tag is added on that escaped text.
       body.innerHTML = window.RGMarkdown.inline(x.text).replace(/\s*\[(P\d[^\]<]{0,80})\]\s*$/, ' <span class="src">$1</span>');
       if (x.sys && group !== 'sys') body.append(h('span', { class: 'sys' }, x.sys));
+      // Its number: the PET's lesion number, or the rank by importance.
+      if (x.rank) body.prepend(h('span', { class: 'rank' + (x.lesion ? ' les' : ''), title: x.lesion ? 'Lesion ' + x.rank + ' on the PET report' : 'Number ' + x.rank + ' by importance' }, PT.placeLabel(x)));
       const tick = h('span', { class: 'tk' }, msym(ticks.done.has(x.i) ? 'check_circle' : 'radio_button_unchecked'));
       const li = h('li', { class: 'ck' + (x.pri ? ' pri-' + x.pri : '') + (ticks.done.has(x.i) ? ' done' : ''), 'data-i': String(x.i), 'data-pri': x.pri, 'data-sys': x.sys,
-        role: 'checkbox', 'aria-checked': ticks.done.has(x.i) ? 'true' : 'false', title: x.pri ? PRI[x.pri][0] + ' priority' : null,
+        role: 'checkbox', 'aria-checked': ticks.done.has(x.i) ? 'true' : 'false',
         onclick: () => {
           if (ticks.done.has(x.i)) ticks.done.delete(x.i); else ticks.done.add(x.i);
           li.classList.toggle('done', ticks.done.has(x.i));
@@ -213,18 +218,22 @@
       return li;
     };
 
-    // Most important first; grouped by priority or organ system on request.
-    const sorted = items.slice().sort((a, b) => PRI_ORDER[a.pri] - PRI_ORDER[b.pri] || a.i - b.i);
+    // In order: the PET's lesions by number (or the key findings by rank),
+    // then the rest; grouped that way, by organ system, or not at all.
+    const sorted = items.slice().sort((a, b) => PT.sortKey(a) - PT.sortKey(b) || a.i - b.i);
     const list = h('div', { class: 'checks', id: 'clList' });
     if (labelled && group !== 'none') {
-      const key = (x) => (group === 'sys' ? x.sys || 'Not labelled' : x.pri || '');
+      // With a PET, its numbered lesions come first, then anything else
+      // that matters ("Also check"), then the rest.
+      const key = (x) => (group === 'sys' ? x.sys || 'Not labelled' : x.pri === 'key' && pet && !x.lesion ? 'also' : x.pri || '');
+      const NAMES = { key: pet ? 'Lesions, as numbered on the PET' : 'Most important first', also: 'Also check', other: 'Other', '': 'Not labelled' };
       const order = group === 'sys'
         ? [...new Set(sorted.map(key))].sort((a, b) => (PT.SYSTEMS.indexOf(a) + 99) % 99 - (PT.SYSTEMS.indexOf(b) + 99) % 99)
-        : ['high', 'medium', 'low', ''].filter((k) => sorted.some((x) => key(x) === k));
+        : ['key', 'also', 'other', ''].filter((k) => sorted.some((x) => key(x) === k));
       for (const k of order) {
         const rows = sorted.filter((x) => key(x) === k);
-        const name = group === 'sys' ? k : k ? PRI[k][0] + ' priority' : 'Not labelled';
-        list.append(h('div', { class: 'clgroup' + (group === 'pri' && k ? ' pri-' + k : ''), 'data-g': k },
+        const name = group === 'sys' ? k : NAMES[k];
+        list.append(h('div', { class: 'clgroup' + (group === 'pri' && k ? ' pri-' + (k === 'also' ? 'key' : k) : ''), 'data-g': k },
           h('div', { class: 'clgh' }, group === 'pri' && k ? h('i', { class: 'pdot' }) : null, h('span', {}, name), h('span', { class: 'n' }, String(rows.length))),
           h('ul', { class: 'clul' }, rows.map(row))));
       }
@@ -236,7 +245,7 @@
     const priors = PT.priorList(raw);
     const mods = [...new Set(items.flatMap((x) => PT.modalitiesOf(x.text, known)))];
     const systems = PT.SYSTEMS.filter((sy) => items.some((x) => x.sys === sy));
-    const pris = ['high', 'medium', 'low'].filter((k) => items.some((x) => x.pri === k));
+    const pris = ['key', 'other'].filter((k) => items.some((x) => x.pri === k));
     const nOf = (test) => items.filter(test).length;
     const filters = h('div', { class: 'clfilters', id: 'clFilter' });
     const apply = () => {
@@ -265,20 +274,20 @@
         mods.map((m) => chip('mod', m, `${m} ${nOf((x) => PT.modalitiesOf(x.text, known).includes(m))}`, `Only findings from ${m} priors`))));
     }
     if (pris.length > 1) {
-      filters.append(frow('Priority', chip('pri', '', 'All', 'Every priority'),
-        pris.map((k) => chip('pri', k, `${PRI[k][0]} ${nOf((x) => x.pri === k)}`, `Only ${PRI[k][0].toLowerCase()} priority`, 'pc-' + k))));
+      filters.append(frow('Show', chip('pri', '', 'All', 'Every finding'),
+        pris.map((k) => chip('pri', k, `${PRI[k]} ${nOf((x) => x.pri === k)}`, k === 'key' ? (pet ? 'Only the PET lesions and what else matters' : 'Only the numbered findings') : 'Only the other findings', 'pc-' + k))));
     }
     if (systems.length > 1) {
       filters.append(frow('System', chip('sys', '', 'All', 'Every organ system'),
         systems.map((sy) => chip('sys', sy, `${sy} ${nOf((x) => x.sys === sy)}`, `Only ${sy}`))));
     }
     const clear = h('button', { class: 'linkbtn', id: 'clClear', hidden: true, onclick: () => { Object.assign(f, { p: 0, mod: '', sys: '', pri: '' }); apply(); } }, 'Clear filters');
-    // How the list is laid out: by priority (default), by organ system, or a plain list.
+    // How the list is laid out: in order (default), by organ system, or a plain list.
     const groupSeg = labelled ? h('div', { class: 'clgroupby', role: 'radiogroup', 'aria-label': 'Group by' }, h('span', { class: 'flab' }, 'Group'),
-      [['pri', 'Priority'], ['sys', 'System'], ['none', 'None']].map(([v, label]) => h('button', { class: 'fchip' + (group === v ? ' on' : ''), 'data-group': v, role: 'radio', 'aria-checked': String(group === v),
+      [['pri', 'Order'], ['sys', 'System'], ['none', 'None']].map(([v, label]) => h('button', { class: 'fchip' + (group === v ? ' on' : ''), 'data-group': v, role: 'radio', 'aria-checked': String(group === v),
         onclick: () => { try { localStorage.setItem('rg.clGroup', v); } catch (_) {} render(); } }, label)), clear) : null;
     if (!labelled) filters.append(clear);
-    // Folded by default: one line with the priority counts and a Filters
+    // Folded by default: one line with the counts and a Filters
     // button (showing how many are on); open, it holds the filter rows and
     // the Group choice. Open or folded is remembered.
     let open = false;
@@ -294,9 +303,14 @@
         toggle.querySelector('.chev').textContent = open ? 'expand_less' : 'expand_more';
         fit();
       } }, msym('tune'), 'Filters', h('span', { class: 'fn' }), h('span', { class: 'msym chev' }, open ? 'expand_less' : 'expand_more')) : null;
-    // A line of the priorities, as coloured counts, with the Filters button.
+    // A line of counts ("4 lesions  2 other"), with the Filters button.
+    const tallyWord = (k, n) => (k === 'other' ? 'other' : pet ? (n === 1 ? 'lesion' : 'lesions') : n === 1 ? 'key finding' : 'key findings');
     const tally = pris.length || toggle ? h('div', { class: 'cltally', id: 'clTally' },
-      pris.map((k) => h('span', { class: 'tal pri-' + k }, h('i', { class: 'pdot' }), `${nOf((x) => x.pri === k)} ${PRI[k][0].toLowerCase()}`)),
+      pris.map((k) => {
+        const n = nOf((x) => x.pri === k && (k !== 'key' || !pet || x.lesion));
+        return n ? h('span', { class: 'tal pri-' + k }, h('i', { class: 'pdot' }), `${n} ${tallyWord(k, n)}`) : null;
+      }),
+      pet && nOf((x) => x.pri === 'key' && !x.lesion) ? h('span', { class: 'tal pri-key' }, h('i', { class: 'pdot' }), `${nOf((x) => x.pri === 'key' && !x.lesion)} also`) : null,
       h('span', { class: 'grow' }), toggle) : null;
     setTimeout(apply, 0);
     return h('div', { class: 'cl' }, h('div', { class: 'clhead' }, count, bar), tally, fpanel, list, all);

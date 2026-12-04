@@ -838,15 +838,18 @@ async function waitFor(fn, ms, step = 200) {
         await tbw.click('#tbCollapse');
       }
       // Numbered newest first, as the helper does: P1 is the most recent prior.
-      // Each line carries {priority; system}; one has no label at all.
+      // P1 is a PET, so the lesions carry the PET report's own numbers
+      // ({L1; ...}), given here out of order; the rest is {other; ...}; one
+      // line has no label at all.
       const md = [
-        '- {high; Lungs} **RUL nodule**: 6 mm to 8 mm, compare size [P1 3/14/2025, P2 1/5/2024]',
-        '- {medium; Adrenals} **Left adrenal nodule**: indeterminate, washout CT advised [P2 1/5/2024]',
-        '- {high; Lymph nodes} **Right hilar node**: FDG avid, compare size [P1 3/14/2025]',
-        '- {low; Liver} **Liver lesion (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]',
+        '- {L2; Lungs} **RUL nodule**: 6 mm to 8 mm, compare size [P1 3/14/2025, P2 1/5/2024]',
+        '- {other; Adrenals} **Left adrenal nodule**: indeterminate, washout CT advised [P2 1/5/2024]',
+        '- {L1; Lymph nodes} **Right hilar node**: FDG avid, compare size [P1 3/14/2025]',
+        '- {other; Liver} **Liver lesion (resolved)**: gone on P1; confirm still gone [P1 3/14/2025, P2 1/5/2024]',
         '- **Lines and tubes**: note any new devices',
       ].join('\n');
-      const plainCopy = md.replace(/\{[^}]*\}\s*/g, '').replace(/\*\*/g, '');
+      // What the helper sends as the plain text (ChecklistPlain): a lesion keeps its number.
+      const plainCopy = md.replace(/\{L(\d+);[^}]*\}\s*/g, 'Lesion $1: ').replace(/\{[^}]*\}\s*/g, '').replace(/\*\*/g, '');
       await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'checklist', icon: 'checklist', title: 'Check on: CT CHEST', sub: 'From 2 priors, newest first: P1 (3/14/2025), P2 (1/5/2024)', checks: true, text: md, copy: plainCopy,
         priors: [{ n: 1, date: '3/14/2025', title: 'PET/CT SKULL BASE TO THIGH' }, { n: 2, date: '1/5/2024', title: 'CT CHEST WITH CONTRAST' }],
         buttons: [{ id: 'priorlist:insert', label: 'Insert into report', icon: 'input', primary: true, keep: true }, { id: 'copy', label: 'Copy', icon: 'content_copy' }, { id: 'prior:clear', label: 'Clear priors', icon: 'delete_sweep' }] }));
@@ -854,19 +857,22 @@ async function waitFor(fn, ms, step = 200) {
       if (cw) await cw.waitForSelector('.ck', { timeout: 5000 }).catch(() => {});
       const nItems = cw ? (await cw.$$('.ck')).length : 0;
       const tags = cw ? await cw.$$eval('.ck', (e) => e.map((x) => (x.querySelector('.src') || {}).textContent || '')) : [];
-      check('the checklist card shows each item with its source tag', nItems === 5 && tags[0] === 'P1 3/14/2025, P2 1/5/2024' && !!(cw && await cw.$('.ckt strong')), `${nItems} items, tags ${tags.join(' | ')}`);
+      check('the checklist card shows each item with its source tag', nItems === 5 && tags[1] === 'P1 3/14/2025, P2 1/5/2024' && !!(cw && await cw.$('.ckt strong')), `${nItems} items, tags ${tags.join(' | ')}`);
       if (cw) {
         await cw.click('button[data-id="priorlist:insert"]');
         const qi = await reached('priorlist:insert');
         await sleep(300);
         check('Insert reaches the helper and the card stays open for ticking', qi.ok && (await cw.evaluate(() => document.visibilityState === 'visible')), qi.got);
         const shown = () => cw.$$eval('.ck', (e) => e.filter((x) => !x.hidden && !(x.closest('.clgroup') || {}).hidden).map((x) => x.dataset.i).join(','));
-        // Grouped by priority, most important first, with a tally.
+        // In the PET's lesion order (lesion 1 first), then the rest, with a tally.
         const order = await cw.$$eval('.ck', (e) => e.map((x) => x.dataset.i).join(','));
         const heads = await cw.$$eval('.clgh', (e) => e.map((x) => x.firstElementChild && x.firstElementChild.tagName === 'I' ? x.children[1].textContent : x.firstElementChild.textContent));
         const tally = await cw.textContent('#clTally').catch(() => '');
         await cw.screenshot({ path: path.join(SHOTS, 'checklist-card.png') }).catch(() => {});
-        check('the checklist groups by priority, high first, with a tally', order === '0,2,1,3,4' && heads.join('|') === 'High priority|Medium priority|Low priority|Not labelled' && /2 high.*1 medium.*1 low/.test(tally), `${order} :: ${heads.join('|')} :: ${tally}`);
+        const badges = await cw.$$eval('.ck', (e) => e.map((x) => (x.querySelector('.rank') || {}).textContent || '').join('|'));
+        check('with a PET prior the checklist follows the PET\'s lesion numbers, lesion 1 first, then the rest, with a tally',
+          order === '2,0,1,3,4' && heads.join('|') === 'Lesions, as numbered on the PET|Other|Not labelled' && /2 lesions.*2 other/.test(tally) && badges === 'Lesion 1|Lesion 2|||',
+          `${order} :: ${heads.join('|')} :: ${tally} :: ${badges}`);
         // Filters start folded under one button, then open.
         const folded = await cw.$eval('#clFilterPanel', (e) => e.hidden).catch(() => false);
         await cw.click('#clFilterToggle');
@@ -880,17 +886,17 @@ async function waitFor(fn, ms, step = 200) {
         await cw.screenshot({ path: path.join(SHOTS, 'checklist-filter.png') }).catch(() => {});
         await cw.click('#clFilter button[data-k="p"][data-v="0"]');
         const shownAll = (await shown()).split(',').length;
-        check('the checklist filters by prior, newest first, with each one\'s modality', chips.join('|') === 'All|P1 PET 3/14/2025|P2 CT 1/5/2024' && shownP1 === '0,2,3,4' && shownAll === 5, `${chips.join('|')} P1:${shownP1} all:${shownAll}`);
+        check('the checklist filters by prior, newest first, with each one\'s modality', chips.join('|') === 'All|P1 PET 3/14/2025|P2 CT 1/5/2024' && shownP1 === '2,0,3,4' && shownAll === 5, `${chips.join('|')} P1:${shownP1} all:${shownAll}`);
         await cw.click('#clFilter button[data-k="mod"][data-v="CT"]');
         const shownCT = await shown();
         await cw.click('#clClear');
         await cw.click('#clFilter button[data-k="sys"][data-v="Liver"]');
         const shownLiver = await shown();
         await cw.click('#clClear');
-        await cw.click('#clFilter button[data-k="pri"][data-v="high"]');
-        const shownHigh = await shown();
+        await cw.click('#clFilter button[data-k="pri"][data-v="key"]');
+        const shownKey = await shown();
         await cw.click('#clClear');
-        check('the checklist filters by modality, organ system and priority (an unlabelled line always shows)', shownCT === '0,1,3,4' && shownLiver === '3,4' && shownHigh === '0,2,4', `CT:${shownCT} Liver:${shownLiver} high:${shownHigh}`);
+        check('the checklist filters by modality, organ system and lesions / other (an unlabelled line always shows)', shownCT === '0,1,3,4' && shownLiver === '3,4' && shownKey === '2,0,4', `CT:${shownCT} Liver:${shownLiver} key:${shownKey}`);
         await cw.click('.clgroupby button[data-group="sys"]');
         await sleep(200);
         const sysHeads = await cw.$$eval('.clgh', (e) => e.map((x) => x.firstElementChild.textContent));
@@ -907,7 +913,18 @@ async function waitFor(fn, ms, step = 200) {
         check('all ticked says so', await cw.isVisible('.alldone.on'));
         await cw.click('button[data-id="copy"]');
         const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
-        check('Copy takes the plain text, without the Markdown marks or labels', copied.includes('RUL nodule: 6 mm') && !copied.includes('**') && !copied.includes('{'), copied.slice(0, 60));
+        check('Copy takes the plain text, without the Markdown marks or labels; a PET lesion keeps its number', copied.includes('Lesion 2: RUL nodule: 6 mm') && !copied.includes('**') && !copied.includes('{'), copied.slice(0, 60));
+        // No PET among the priors: the findings are numbered by importance.
+        const md2 = ['- {other; Liver} **Hepatic cyst**: stable [P1 2/2/2025]', '- {2; Adrenals} **Left adrenal nodule**: washout CT advised [P1 2/2/2025]',
+          '- {1; Lungs} **RUL nodule**: 6 mm to 8 mm, compare [P1 2/2/2025]'].join('\n');
+        await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'checklist', icon: 'checklist', title: 'Check on: CT CHEST', sub: 'From 1 prior', checks: true, text: md2, copy: md2,
+          priors: [{ n: 1, date: '2/2/2025', title: 'CT CHEST WITH CONTRAST' }], buttons: [{ id: 'copy', label: 'Copy', icon: 'content_copy' }] }));
+        await sleep(500);
+        const order2 = await cw.$$eval('.ck', (e) => e.map((x) => x.dataset.i).join(','));
+        const heads2 = await cw.$$eval('.clgh', (e) => e.map((x) => x.children[1] ? x.children[1].textContent : x.textContent).join('|'));
+        const tally2 = await cw.textContent('#clTally').catch(() => '');
+        await cw.screenshot({ path: path.join(SHOTS, 'checklist-ranked.png') }).catch(() => {});
+        check('with no PET the checklist is numbered by importance, 1 first, then the rest', order2 === '2,1,0' && heads2 === 'Most important first|Other' && /2 key.*1 other/.test(tally2), `${order2} :: ${heads2} :: ${tally2}`);
       }
       await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'impression', icon: 'summarize', title: 'Impression', sub: 'Copied to the clipboard', text: 'No acute findings in the chest.',
         buttons: [{ id: 'imp:insert', label: 'Insert into report', icon: 'input', primary: true }, { id: 'copy', label: 'Copy', icon: 'content_copy' }, { id: 'imp:oe', label: 'OpenEvidence', icon: 'open_in_new', keep: true }] }));
