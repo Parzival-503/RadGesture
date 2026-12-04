@@ -867,6 +867,12 @@ async function waitFor(fn, ms, step = 200) {
         const tally = await cw.textContent('#clTally').catch(() => '');
         await cw.screenshot({ path: path.join(SHOTS, 'checklist-card.png') }).catch(() => {});
         check('the checklist groups by priority, high first, with a tally', order === '0,2,1,3,4' && heads.join('|') === 'High priority|Medium priority|Low priority|Not labelled' && /2 high.*1 medium.*1 low/.test(tally), `${order} :: ${heads.join('|')} :: ${tally}`);
+        // Filters start folded under one button, then open.
+        const folded = await cw.$eval('#clFilterPanel', (e) => e.hidden).catch(() => false);
+        await cw.click('#clFilterToggle');
+        await sleep(150);
+        const opened = !(await cw.$eval('#clFilterPanel', (e) => e.hidden).catch(() => true));
+        check('the checklist\'s filters start folded under one button and open on a click', folded && opened, `folded=${folded} opened=${opened}`);
         // Filter by prior: All / P1 PET 3/14/2025 / P2 CT 1/5/2024 (newest first, with the modality).
         const chips = await cw.$$eval('#clFilter button[data-k="p"]', (e) => e.map((x) => x.textContent));
         await cw.click('#clFilter button[data-k="p"][data-v="1"]');
@@ -892,6 +898,8 @@ async function waitFor(fn, ms, step = 200) {
         check('the checklist groups by organ system on request', sysHeads.join('|') === 'Lungs|Lymph nodes|Liver|Adrenals|Not labelled', sysHeads.join('|'));
         await cw.click('.clgroupby button[data-group="pri"]');
         await sleep(200);
+        await cw.click('#clFilterToggle'); // fold it again: the next card starts folded
+        await sleep(100);
         await cw.click('.ck[data-i="0"]');
         await cw.click('.ck[data-i="1"]');
         check('ticking items counts them', /2 of 5 checked/.test(await cw.textContent('#clCount')));

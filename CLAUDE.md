@@ -870,6 +870,10 @@ published work.
   Prior / Modality (from each prior's title) / Priority / System, each
   shown only when it can tell findings apart, with counts; a line missing
   a label or a tag is never hidden. Tested (`test/priortags.test.js`, e2e).
+  **Folded by default** (owner: "so it doesn't take so much real estate"):
+  one line of priority counts and a **Filters** button (a badge counts the
+  filters on); open, it holds the filter rows and Group. Open / folded is
+  remembered (`rg.clFilters`).
 - **Kept until emptied** (owner, 2026-12-04): the last checklist stays
   (`g_PlHdr/g_PlSub/g_PlMd`) until the priors are emptied or expire; the
   toolbar shows "Checklist N findings  Show" (`priorlist:show`). The

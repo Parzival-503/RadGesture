@@ -243,8 +243,12 @@
       list.querySelectorAll('li.ck').forEach((li) => { li.hidden = !PT.passes(raw[+li.dataset.i], f, known); });
       list.querySelectorAll('.clgroup').forEach((g) => { g.hidden = ![...g.querySelectorAll('li.ck')].some((li) => !li.hidden); });
       filters.querySelectorAll('button[data-k]').forEach((b) => b.classList.toggle('on', String(f[b.dataset.k]) === b.dataset.v));
-      const any = f.p || f.mod || f.sys || f.pri;
+      const any = [f.p, f.mod, f.sys, f.pri].filter(Boolean).length;
       clear.hidden = !any;
+      if (toggle) {
+        toggle.classList.toggle('on', !!any);
+        toggle.querySelector('.fn').textContent = any ? String(any) : '';
+      }
       fit();
     };
     const chip = (k, v, label, title, extra) => h('button', { class: 'fchip' + (extra ? ' ' + extra : ''), 'data-k': k, 'data-v': String(v), title,
@@ -274,10 +278,28 @@
       [['pri', 'Priority'], ['sys', 'System'], ['none', 'None']].map(([v, label]) => h('button', { class: 'fchip' + (group === v ? ' on' : ''), 'data-group': v, role: 'radio', 'aria-checked': String(group === v),
         onclick: () => { try { localStorage.setItem('rg.clGroup', v); } catch (_) {} render(); } }, label)), clear) : null;
     if (!labelled) filters.append(clear);
-    // A line of the priorities, as coloured counts.
-    const tally = pris.length ? h('div', { class: 'cltally', id: 'clTally' }, pris.map((k) => h('span', { class: 'tal pri-' + k }, h('i', { class: 'pdot' }), `${nOf((x) => x.pri === k)} ${PRI[k][0].toLowerCase()}`))) : null;
+    // Folded by default: one line with the priority counts and a Filters
+    // button (showing how many are on); open, it holds the filter rows and
+    // the Group choice. Open or folded is remembered.
+    let open = false;
+    try { open = localStorage.getItem('rg.clFilters') === '1'; } catch (_) {}
+    const panelKids = [filters.childNodes.length ? filters : null, groupSeg].filter(Boolean);
+    const fpanel = panelKids.length ? h('div', { class: 'clfpanel', id: 'clFilterPanel', hidden: !open }, ...panelKids) : null;
+    const toggle = fpanel ? h('button', { class: 'fchip cltoggle', id: 'clFilterToggle', 'aria-expanded': String(open), title: 'Filter and group the findings',
+      onclick: () => {
+        open = !open;
+        try { localStorage.setItem('rg.clFilters', open ? '1' : '0'); } catch (_) {}
+        fpanel.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.querySelector('.chev').textContent = open ? 'expand_less' : 'expand_more';
+        fit();
+      } }, msym('tune'), 'Filters', h('span', { class: 'fn' }), h('span', { class: 'msym chev' }, open ? 'expand_less' : 'expand_more')) : null;
+    // A line of the priorities, as coloured counts, with the Filters button.
+    const tally = pris.length || toggle ? h('div', { class: 'cltally', id: 'clTally' },
+      pris.map((k) => h('span', { class: 'tal pri-' + k }, h('i', { class: 'pdot' }), `${nOf((x) => x.pri === k)} ${PRI[k][0].toLowerCase()}`)),
+      h('span', { class: 'grow' }), toggle) : null;
     setTimeout(apply, 0);
-    return h('div', { class: 'cl' }, h('div', { class: 'clhead' }, count, bar), tally, filters.childNodes.length ? filters : null, groupSeg, list, all);
+    return h('div', { class: 'cl' }, h('div', { class: 'clhead' }, count, bar), tally, fpanel, list, all);
   }
 
   // ------------------------------------------------------------ pick
