@@ -9,4 +9,9 @@ contextBridge.exposeInMainWorld('radgesture', {
   onClose: (cb) => ipcRenderer.on('rg:close', () => cb()),
   select: (item) => ipcRenderer.send('rg:select', { name: item.name, action: item.action, stay: !!item.stay }),
   dismiss: () => ipcRenderer.send('rg:dismiss'),
+  // Pinned: the mouse goes through the window except over the ring itself.
+  through: (on) => ipcRenderer.send('rg:through', !!on),
+  // Dragging the ring past a screen edge: move it to that monitor.
+  crossAt: (x, y) => ipcRenderer.send('rg:cross', { x: Number(x) || 0, y: Number(y) || 0 }),
+  onRebase: (cb) => ipcRenderer.on('rg:rebase', (_e, d) => cb(d)),
 });

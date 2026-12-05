@@ -155,6 +155,8 @@ function openRing(exe, mode = 'hold', menuOverride = null) {
   const cursor = screen.getCursorScreenPoint();
   const b = screen.getDisplayNearestPoint(cursor).bounds;
   overlay.setBounds(b);
+  ringThrough = false;
+  overlay.setIgnoreMouseEvents(false);
   ringOpen = true;
   // Hidden directions stay in the settings but are not drawn.
   const m = visibleMenu(menuOverride || menu);
@@ -195,6 +197,8 @@ function hideRing(delay = 0) {
   clearTimeout(hideTimer);
   const go = () => {
     if (ringOpen) return; // reopened meanwhile
+    ringThrough = false;
+    if (overlay) overlay.setIgnoreMouseEvents(false);
     if (overlay) overlay.webContents.send('rg:close');
     if (overlay && overlay.isVisible()) overlay.hide();
   };
@@ -361,6 +365,29 @@ ipcMain.on('rg:select', (_e, item) => {
   runItem(item, false);
 });
 ipcMain.on('rg:dismiss', () => hideRing(HIDE_AFTER_PICK_MS));
+// A pinned ring (a "keep open" tool ran) lets the mouse through everywhere
+// but over the ring: Sectra scrolls and clicks under it. Mouse moves still
+// reach the page (forward), so it knows when the pointer is back on the ring.
+let ringThrough = false;
+ipcMain.on('rg:through', (_e, on) => {
+  if (!overlay || overlay.isDestroyed()) return;
+  ringThrough = !!on && ringOpen;
+  overlay.setIgnoreMouseEvents(ringThrough, { forward: true });
+});
+// The ring dragged past the edge of its monitor: the window moves to the
+// monitor under the pointer, and the page shifts the ring by the difference.
+ipcMain.on('rg:cross', (_e, p) => {
+  if (!overlay || overlay.isDestroyed() || !ringOpen) return;
+  const old = overlay.getBounds();
+  const pt = { x: Math.round(p.x), y: Math.round(p.y) };
+  const d = screen.getAllDisplays().find((x) => pt.x >= x.bounds.x && pt.x < x.bounds.x + x.bounds.width && pt.y >= x.bounds.y && pt.y < x.bounds.y + x.bounds.height);
+  if (!d) return; // no monitor past that edge
+  const b = d.bounds;
+  if (b.x === old.x && b.y === old.y && b.width === old.width && b.height === old.height) return;
+  overlay.setBounds(b);
+  overlay.webContents.send('rg:rebase', { dx: old.x - b.x, dy: old.y - b.y });
+  logEvent('ring-monitor', `${b.x},${b.y} ${b.width}x${b.height}`);
+});
 
 // ---------------------------------------------------------------- bridge
 
@@ -1348,6 +1375,8 @@ app.whenReady().then(async () => {
     // Hooks for the end-to-end tests (tests/e2e). Never set in normal use.
     global.__rg = {
       status: fullStatus,
+      through: () => ringThrough,
+      overlayBounds: () => (overlay && !overlay.isDestroyed() ? overlay.getBounds() : null),
       bridge: () => bridgeInfo,
       openSettings: (tab) => {
         openSettings(tab);

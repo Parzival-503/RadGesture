@@ -34,7 +34,7 @@
   const PASS_DWELL_MS = 120; // ring left open (after a tap): stay past a direction this long to open it
 
   const stage = document.getElementById('stage');
-  const hooks = { select() {}, dismiss() {} };
+  const hooks = { select() {}, dismiss() {}, through() {}, crossAt() {} };
   let st = null;
   let raf = 0;
   let lastT = 0;
@@ -261,6 +261,8 @@
       press: null, // pointer down on a center: becomes a click or a drag
       dragging: false,
       kept: false, // dragged or docked: the trigger coming up no longer closes it
+      pinned: false, // a "keep open" tool ran: the mouse works the apps around the ring
+      through: false, // the mouse is going through to the app under the window
     };
     st.links = svgEl('svg', { class: 'links', width: 1, height: 1 });
     stage.appendChild(st.links);
@@ -287,9 +289,12 @@
     d.innerHTML =
       '<div class="dchips">' + chips +
       `<button class="dchip dset" data-act="settings" title="RadGesture settings">${I.icon('settings')}</button>` +
+      `<button class="dchip dclose" data-act="close" title="Close the ring (Esc)">${I.icon('close')}</button>` +
       '</div><div class="dname"></div><div class="dhint">drag the middle to move</div>';
     st.dock = d;
     st.dockName = d.querySelector('.dname');
+    st.dockHint = d.querySelector('.dhint');
+    if (st.pinned) st.dockHint.textContent = 'stays open: your mouse works around it';
     st.dockHover = -1;
     stage.appendChild(d);
     paintDock();
@@ -436,6 +441,7 @@
   }
 
   function hardClear() {
+    document.body.classList.remove('pinned');
     st = null;
     stage.innerHTML = '';
     cancelAnimationFrame(raf);
@@ -469,10 +475,39 @@
   function keepOpen(N, item) {
     N.sc.v = 7;
     st.mode = 'click';
+    pin();
     hooks.select(Object.assign(item, { stay: true }));
   }
 
+  // Pinned: the ring stays up while you work. Away from the ring the mouse
+  // goes to the program under it (scroll, click, drag in Sectra); over the
+  // ring (and its row of buttons) it works the ring. Esc, the ring shortcut
+  // or the dock's close button put it away.
+  function pin() {
+    if (st.pinned) return;
+    st.pinned = true;
+    document.body.classList.add('pinned');
+    if (st.dockHint) st.dockHint.textContent = 'stays open: your mouse works around it';
+    checkThrough(st.px, st.py);
+  }
+  function overRing(x, y) {
+    if (!st) return false;
+    const r = st.dock && st.dock.getBoundingClientRect();
+    if (r && x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8) return true;
+    return st.levels.some((L) => Math.hypot(x - L.cx, y - L.cy) <= (L.r + 46) * st.s);
+  }
+  function setThrough(on) {
+    if (!st || st.through === on) return;
+    st.through = on;
+    hooks.through(on);
+  }
+  function checkThrough(x, y) {
+    if (!st || !st.pinned || st.press || st.dragging) return;
+    setThrough(!overRing(x, y));
+  }
+
   function dismiss() {
+    if (st && st.through) setThrough(false);
     finish(() => hooks.dismiss());
   }
 
@@ -764,6 +799,16 @@
 
   window.addEventListener('pointermove', (e) => {
     if (!st) return;
+    // Pinned and away from the ring: the app under it has the mouse.
+    if (st.pinned && !st.press && !st.dragging) {
+      checkThrough(e.clientX, e.clientY);
+      if (st.through) {
+        st.px = e.clientX;
+        st.py = e.clientY;
+        if (st.hover !== -1) { st.hover = -1; paintHover(); }
+        return;
+      }
+    }
     const P = st.press;
     if (P && !st.dragging && Math.hypot(e.clientX - P.x, e.clientY - P.y) > DRAG_PX) {
       st.dragging = true;
@@ -777,6 +822,17 @@
       moveBy(e.clientX - P.lx, e.clientY - P.ly);
       P.lx = e.clientX;
       P.ly = e.clientY;
+      // Past the edge of this monitor: the hub moves the ring to the next one.
+      const edge = 2;
+      if ((e.clientX <= edge || e.clientY <= edge || e.clientX >= innerWidth - 1 - edge || e.clientY >= innerHeight - 1 - edge) && performance.now() - (st.crossedAt || 0) > 250) {
+        st.crossedAt = performance.now();
+        // Ask about a point just past the edge: the pointer itself is still
+        // on this monitor. No monitor there = nothing moves.
+        const out = 40;
+        const nx = e.clientX <= edge ? -out : e.clientX >= innerWidth - 1 - edge ? out : 0;
+        const ny = e.clientY <= edge ? -out : e.clientY >= innerHeight - 1 - edge ? out : 0;
+        hooks.crossAt(e.screenX + nx, e.screenY + ny);
+      }
     }
     st.px = e.clientX;
     st.py = e.clientY;
@@ -824,6 +880,10 @@
     if (!st || st.closing || e.button !== 0) return;
     st.px = e.clientX;
     st.py = e.clientY;
+    if (e.target.closest && e.target.closest('[data-act="close"]')) {
+      dismiss();
+      return;
+    }
     if (e.target.closest && e.target.closest('[data-act="settings"]')) {
       finish(() => {});
       hooks.select({ name: 'Settings', action: 'hub:settings' });
@@ -871,6 +931,17 @@
     startLoop();
   });
 
+  // The hub moved the window to another monitor: shift the ring by the
+  // difference, so it stays under the pointer, then keep it on the screen.
+  function rebase({ dx, dy }) {
+    if (!st) return;
+    st.levels.forEach((L) => { L.cx += dx; L.cy += dy; });
+    st.px += dx;
+    st.py += dy;
+    if (st.press) { st.press.lx += dx; st.press.ly += dy; st.press.x += dx; st.press.y += dy; }
+    requestAnimationFrame(() => { if (st) { moveBy(0, 0); startLoop(); } });
+  }
+
   window.addEventListener('wheel', (e) => {
     if (!st || st.closing) return;
     e.preventDefault();
@@ -886,7 +957,9 @@
     release,
     clear,
     hooks,
-    state: () => (st && !st.closing ? { levels: st.levels, hover: st.hover, cat: st.cat, mode: st.mode, x: st.levels[0].cx, y: st.levels[0].cy } : null),
+    rebase,
+    overRing,
+    state: () => (st && !st.closing ? { levels: st.levels, hover: st.hover, cat: st.cat, mode: st.mode, x: st.levels[0].cx, y: st.levels[0].cy, pinned: st.pinned, through: st.through } : null),
   };
 
   if (window.radgesture) {
@@ -895,5 +968,8 @@
     window.radgesture.onClose(hardClear);
     hooks.select = (item) => window.radgesture.select(item);
     hooks.dismiss = () => window.radgesture.dismiss();
+    hooks.through = (on) => window.radgesture.through(on);
+    hooks.crossAt = (x, y) => window.radgesture.crossAt(x, y);
+    window.radgesture.onRebase(rebase);
   }
 })();

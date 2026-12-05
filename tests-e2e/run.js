@@ -1225,6 +1225,31 @@ async function waitFor(fn, ms, step = 200) {
       const invRan = await ranNav('PACS_Invert');
       const stillImage = (await labels()).includes('Sharpen');
       check('Invert in the Image ring runs and the ring stays open on the Image tools', invClicked && invOpen && invRan && stillImage, `clicked=${invClicked} open=${invOpen} ran=${invRan} labels=${(await labels()).join('|')}`);
+      // Pinned: away from the ring the mouse goes to the program under it
+      // (scroll and click in Sectra); back over the ring, the ring has it.
+      const pinned = await ringPage.evaluate(() => window.RGRing.state().pinned);
+      const st0 = await ringPage.evaluate(() => window.RGRing.state());
+      await ringPage.mouse.move(8, 8);
+      await sleep(250);
+      const away = await ringPage.evaluate(() => window.RGRing.state().through);
+      const awayMain = await rg((r) => r.through());
+      await ringPage.mouse.move(st0.x + 4, st0.y + 4);
+      await sleep(250);
+      const back = await ringPage.evaluate(() => window.RGRing.state().through);
+      const backMain = await rg((r) => r.through());
+      check('after Invert the ring is pinned: the mouse goes through it away from the ring and works the ring over it', pinned && away && awayMain && !back && !backMain, `pinned=${pinned} away=${away}/${awayMain} back=${back}/${backMain}`);
+      await ringPage.screenshot({ path: path.join(SHOTS, 'ring-pinned.png') });
+      // Another monitor: the hub moves the window and the ring shifts with it.
+      await ringPage.evaluate(() => window.RGRing.rebase({ dx: -40, dy: -30 }));
+      await sleep(400);
+      const st1 = await ringPage.evaluate(() => window.RGRing.state());
+      check('moved to another monitor, the ring shifts by the difference between the screens', Math.abs(st1.x - (st0.x - 40)) < 2 && Math.abs(st1.y - (st0.y - 30)) < 2, `${Math.round(st0.x)},${Math.round(st0.y)} -> ${Math.round(st1.x)},${Math.round(st1.y)}`);
+      // Pinned, the dock shows a close button, and it puts the ring away.
+      const closeVis = await ringPage.$eval('.dock .dclose', (e) => getComputedStyle(e).display !== 'none').catch(() => false);
+      await ringPage.click('.dock .dclose');
+      await sleep(600);
+      const closed = !(await ringPage.evaluate(() => window.RGRing.state())) && !(await rg((r) => r.through()));
+      check('the dock\'s close button shows while pinned and puts the ring away', closeVis && closed, `visible=${closeVis} closed=${closed}`);
     }
     await ringPage.evaluate(() => window.RGRing.clear());
     await app.evaluate(({}) => global.__rg && true);

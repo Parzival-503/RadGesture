@@ -191,6 +191,25 @@ screenshots before handing over any visual change.
   ring does not answer).
 - The overlay is `focusable: false` + `showInactive()`; the hub delays hiding
   170 ms after a pick so the pick animation plays (the action already runs).
+- **Pinned** (owner, 2026-12-05: "click Invert, then scroll and use my
+  mouse while the menu is still up"). Running a `stay` tool (Image tools,
+  previous / next) pins the ring: away from the ring the overlay lets the
+  mouse through (`rg:through` -> `setIgnoreMouseEvents(true, {forward:
+  true})`), so Sectra gets the wheel, clicks and drags; mouse moves are
+  still forwarded, and over the ring or the dock (`overRing`) the ring
+  takes the mouse back (wheel there still switches rings). The dock shows
+  a close button (`.dclose`) while pinned; Esc and the ring shortcut close
+  it too (Esc is the helper's while the ring is up, so it does not reach
+  Sectra then). Every open and close resets the window to catch the mouse.
+  Forwarding only exists on Windows/macOS: the Linux e2e checks the state
+  on both sides (`RGRing.state().through`, `__rg.through()`), not that
+  Sectra really scrolls. Not confirmed on the workstation yet.
+- **Any monitor**: the overlay covers one display (the one under the
+  pointer at open). Dragging the ring's center to a screen edge sends
+  `rg:cross` with a point 40 px past that edge; if a display is there, the
+  hub moves the window onto it and sends `rg:rebase` {dx, dy}, and the ring
+  shifts so it stays under the hand (`rebase` in ring.js). Single display
+  in CI: only the shift is tested.
 
 ### Settings window (`src/settings/`)
 

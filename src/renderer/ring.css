@@ -314,3 +314,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 /* Layout pictures ("grid:3x2"): sized and coloured like a symbol. */
 .gridic { width: 1em; height: 1em; display: inline-block; vertical-align: middle; fill: currentColor; fill-opacity: 0.22; stroke: currentColor; stroke-width: 1.5; }
 .node.on .gridic { fill-opacity: 0.85; }
+
+/* The dock's close button: only while the ring is pinned (a "keep open" tool ran). */
+.dock .dclose { --c: var(--ink); color: var(--ink-dim); display: none; }
+body.pinned .dock .dclose { display: inline-flex; }
