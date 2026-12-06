@@ -919,7 +919,9 @@ published work.
   `signcheck:clean|held:n|as-is|skipped|nokey|nocopy`. Proofread
   (Ctrl+Alt+Q) is unchanged and keeps the main model (Sonnet). The
   proofread prompt also gained category 5, contradictions within the report
-  (all modes). Cost estimate given to the owner: Haiku about $0.0005 a
+  (all modes), and category 3 an "impossible descriptor" rule (the owner:
+  "exophytic renal stones" was not flagged; exophytic describes masses and
+  cysts), which the sign check also holds for. Cost estimate given to the owner: Haiku about $0.0005 a
   report, about $1 a month at 70 a day; Sonnet about $35. Not measured on
   real traffic yet. Settings > AI tools > Check before signing (on by
   default). **With RadStopwatch**: both hook F12. If RadStopwatch's hook
