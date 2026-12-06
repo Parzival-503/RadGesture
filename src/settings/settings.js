@@ -896,6 +896,12 @@
       h('h2', {}, 'Proofread'),
       row('How picky', 'Higher catches more, with more false alarms.',
         seg([['conservative', 'Only clear errors'], ['moderate', 'Balanced'], ['aggressive', 'Flag anything odd']], a.sensitivity, (v) => { a.sensitivity = v; markDirty('ai'); render(); }))));
+    $main.append(h('div', { class: 'card', id: 'signCard' },
+      h('h2', {}, 'Check before signing'),
+      h('p', { class: 'hint', style: 'margin:-6px 0 8px' }, 'F12 in PowerScribe first has the report read for errors that change the meaning: a contradiction (fracture, then no fracture), left and right swapped, numbers that disagree, a wrong word that changes a finding. Nothing like that: it signs, after a pause of a few seconds. Something found: the report stays open and the findings show in the proofread window. Fix it and press F12 again, or press F12 again without changing it to sign it as it is. Spelling slips and grammar never stop a sign. If the check fails or takes too long, the report signs anyway.'),
+      row('Check every report when I press F12', 'Needs the API key above. Off: F12 signs right away, as before.', sw(a.signCheck !== '0', (v) => { a.signCheck = v ? '1' : '0'; markDirty('ai'); render(); }, 'Check every report when I press F12')),
+      row('Model for this check', 'Haiku answers in a few seconds and costs a fraction of a cent per report. Sonnet is slower and costs much more, on every report. Proofread (Ctrl+Alt+Q) keeps the model above.',
+        seg([['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-5', 'Sonnet 5.5']], a.signModel === 'claude-sonnet-5-5' ? 'claude-sonnet-5-5' : 'claude-haiku-5-5', (v) => { a.signModel = v; markDirty('ai'); render(); }))));
     $main.append(h('div', { class: 'card' },
       h('h2', {}, 'Impression'),
       row('Model', 'Writes a short synthesis, not a summary. Opus thinks harder and costs more per impression.',

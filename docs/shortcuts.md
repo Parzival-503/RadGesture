@@ -57,6 +57,7 @@ and re-run it.
 |---|---|
 | CapsLock (release) | Ring trigger released |
 | Esc | Close the ring (only while the ring is open) |
+| F12 | Check the report, then sign (only in PowerScribe; the key is passed on) |
 | Alt+Shift+C | Function: Open my websites |
 | Alt+Shift+E | Function: Epic |
 | Alt+Shift+P | Function: Type password |

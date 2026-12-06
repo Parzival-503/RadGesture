@@ -119,6 +119,10 @@ def helper_hotkeys(path):
             out.append(dict(script='RadGesture helper', spec='~*%s up' % k['key'], does='Ring trigger released', context=None, **up))
     esc = parse_key('Esc')
     out.append(dict(script='RadGesture helper', spec='Esc', does='Close the ring', context='only while the ring is open', **esc))
+    m = re.search(r'IniRead, v, %INI_PATH%, SignCheck, Key, (\w+)', src)
+    if m:
+        sk = parse_key('$' + m.group(1))
+        out.append(dict(script='RadGesture helper', spec=m.group(1), does='Check the report, then sign', context='only in PowerScribe; the key is passed on', **sk))
     return out
 
 

@@ -902,6 +902,32 @@ published work.
   is emptied or expires, when the first chart piece of a new patient is
   added, or when a one-liner is made from freshly copied text (a new
   patient). Memory only, never written to disk.
+- **Check before signing** (owner, 2026-12-06: dictation typos he "has no
+  business having", e.g. "fracture" in the findings and "no fracture" in
+  the impression). F12 in PowerScribe (`[SignCheck] Key`, a `$` hotkey under
+  `Hotkey, IfWinActive, ahk_exe Nuance.PowerScribe360.exe`, input level 1)
+  copies the report and sends it to **Haiku 5.5 at effort low**
+  (`[SignCheck] Model`, Haiku or Sonnet; `CallClaudeAPI(..., signing:=true)`
+  adds a section: return ONLY errors that change the meaning, never
+  spelling / grammar slips, because every flag stops the sign; the owner
+  chose this over holding for any typo). No flags: `SignPass` sends F12 at
+  SendLevel 1 and it signs. Flags: not signed, `^{Home}` ends the select-all,
+  and the proofread window opens with a `note` line ("Not signed yet...");
+  F12 again on the SAME text (`g_SignHeld`, memory only) signs as is, on
+  changed text checks again. No key, nothing copied, an API error or a 12 s
+  timeout: signs anyway (a toast says the check was skipped). Status logs
+  `signcheck:clean|held:n|as-is|skipped|nokey|nocopy`. Proofread
+  (Ctrl+Alt+Q) is unchanged and keeps the main model (Sonnet). The
+  proofread prompt also gained category 5, contradictions within the report
+  (all modes). Cost estimate given to the owner: Haiku about $0.0005 a
+  report, about $1 a month at 70 a day; Sonnet about $35. Not measured on
+  real traffic yet. Settings > AI tools > Check before signing (on by
+  default). **With RadStopwatch**: both hook F12. If RadStopwatch's hook
+  sees the key first (it started later), it logs the sign when F12 goes
+  down even if the check then holds the report; the replayed F12 (SendLevel
+  1) reaches it again and is ignored (no study running). If RadGesture's
+  hook is first, RadStopwatch sees only the replayed F12, at the real sign.
+  Either way nothing is logged twice. Not tested on the workstation yet.
 - **Add prior / Add chart text copy for you** (`CaptureText`): Ctrl+C in the
   window you are in (Sectra has no right-click Copy, but Ctrl+C works),
   else what was already copied; the clipboard is put back. CaptureMode

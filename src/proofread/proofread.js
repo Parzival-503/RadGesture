@@ -122,6 +122,8 @@
     data = d && d.flags ? d : { seq: 0, report: '', flags: [] };
     T.apply(document.documentElement, d && d.theme, 'ui');
     hits = PM.locate(data.report, data.flags);
+    $('note').hidden = !data.note;
+    $('noteText').textContent = data.note || '';
     done = new Set();
     sel = 0;
     renderReport();

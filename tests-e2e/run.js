@@ -125,11 +125,16 @@ async function waitFor(fn, ms, step = 200) {
     await win.selectOption('#model', 'claude-haiku-5-5');
     await win.fill('#rules', 'Keep it short. No numbers.');
     await win.click('button:text-is("Opus 5.5")');
+    // Check before signing: on by default with Haiku; switch it to Sonnet and off.
+    const signDefault = await win.$eval('#signCard .switch', (e) => e.getAttribute('aria-checked') === 'true').catch(() => null);
+    await win.click('#signCard button:text-is("Sonnet 5.5")');
+    await win.click('#signCard .switch');
     await win.click('#saveAll');
     await sleep(600);
     const iniText = fs.existsSync(path.join(userData, 'RadGesture.ini')) ? fs.readFileSync(path.join(userData, 'RadGesture.ini'), 'latin1') : '';
-    check('AI settings saved to RadGesture.ini', /ApiKey=sk-ant-e2e-test-key/.test(iniText) && /Model=claude-haiku-5-5/.test(iniText) && /ExtraRules=Keep it short\. No numbers\./.test(iniText));
+    check('AI settings saved to RadGesture.ini', /ApiKey=sk-ant-e2e-test-key/.test(iniText) && /\[API\][^[]*Model=claude-haiku-5-5/.test(iniText) && /ExtraRules=Keep it short\. No numbers\./.test(iniText));
     check('Impression can use Opus (saved to RadGesture.ini)', /\[Impression\][^[]*Model=claude-opus-5-5/.test(iniText));
+    check('Check before signing starts on, and its switch and model save to [SignCheck]', signDefault === true && /\[SignCheck\][^[]*On=0/.test(iniText) && /\[SignCheck\][^[]*Model=claude-sonnet-5-5/.test(iniText), `default=${signDefault} ${(iniText.match(/\[SignCheck\][^[]*/) || [''])[0].replace(/\s+/g, ' ')}`);
 
     // Shortcut recorder: record Ctrl+Alt+J for Proofread.
     await win.click('#nav button[data-tab="shortcuts"]');
@@ -773,6 +778,15 @@ async function waitFor(fn, ms, step = 200) {
       await sleep(500);
       const q2 = await reached('proof:closed:7:1');
       check('closing it tells the helper what was resolved (for the history)', q2.ok, q2.got);
+      // A sign held back opens the same window, saying why.
+      const held = await call('POST', '/proofread', JSON.stringify({ seq: 8, report, flags: flags.slice(0, 1), note: 'Not signed yet. Fix it, then press F12 to check and sign.' }));
+      const pw2 = await waitFor(async () => app.windows().find((w) => w.url().includes('proofread') && !w.isClosed()), 8000);
+      const noteTxt = pw2 ? await waitFor(async () => { const t = await pw2.$eval('#note', (e) => (e.hidden ? '' : e.textContent)).catch(() => ''); return t || null; }, 4000) : '';
+      check('a sign held back opens the proofread window with a line saying it is not signed', held === 'ok' && /Not signed yet/.test(noteTxt || ''), `${held} :: ${noteTxt}`);
+      if (pw2) await pw2.screenshot({ path: path.join(SHOTS, 'proofread-held.png') });
+      if (pw2) await pw2.keyboard.press('Escape').catch(() => {});
+      await sleep(500);
+      await drain();
       check('Esc closes the proofread window', !app.windows().some((w) => w.url().includes('proofread')));
 
       // Impression style: a finished report (as proofread sends it) becomes an

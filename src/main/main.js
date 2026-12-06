@@ -681,6 +681,7 @@ function cleanProof(d) {
   return {
     seq: Number(d && d.seq) || 0,
     report: s(d && d.report, 400000),
+    note: s(d && d.note, 300),
     flags: flags.map((f) => ({ phrase: s(f && f.phrase, 2000), reason: s(f && f.reason, 4000), replacement: s(f && f.replacement, 2000), advice: s(f && f.advice, 4000) })),
   };
 }

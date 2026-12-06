@@ -180,6 +180,13 @@ global g_FindBusy   := false ; true while a Find action is in progress
 global g_ResolvedMap := {}  ; idx -> bool, tracks user "resolved" checkbox state
 global g_PopupReport := ""  ; report text for the currently-open popup (for logging on close)
 global g_ProofHub := false  ; true while RadGesture's own proofread window shows the results
+; Check before signing: the sign key in PowerScribe checks the report first.
+global g_SignOn    := 1                   ; [SignCheck] On
+global g_SignKey   := "F12"               ; [SignCheck] Key, a single key
+global g_SignModel := "claude-haiku-5-5"  ; [SignCheck] Model
+global g_SignBound := ""
+global g_SignBusy  := false
+global g_SignHeld  := ""                  ; the report text last held back (memory only)
 global g_ProofSeq := 0      ; which proofread the hub window shows (its messages carry it)
 global g_ProofSessions := {} ; seq -> {report, flags}, until the hub says the window closed
 
@@ -193,6 +200,7 @@ RegisterHotkey()
 RegisterPriorHotkeys()
 RegisterToolHotkeys()
 RegisterHubHotkeys()
+RegisterSignCheck()
 BuildTrayMenu()
 ; Started by the RadGesture app (it passes RG_DATA_DIR): the app's own tray
 ; icon is the one to use, so this one stays hidden. Run on its own, it shows.
@@ -260,6 +268,13 @@ LoadSettings() {
     g_ImpModel := Trim(v)
     IniRead, v, %INI_PATH%, Hub, Trigger, ^CapsLock
     g_HubTrigger := Trim(v)
+    IniRead, v, %INI_PATH%, SignCheck, On, 1
+    g_SignOn := (v = "0") ? 0 : 1
+    IniRead, v, %INI_PATH%, SignCheck, Key, F12
+    v := Trim(v)
+    g_SignKey := RegExMatch(v, "^[A-Za-z0-9]+$") ? v : "F12"
+    IniRead, v, %INI_PATH%, SignCheck, Model, claude-haiku-5-5
+    g_SignModel := NormalizeModel(Trim(v))
     ; Write the [Priors] keys back so they show up in an existing INI and can
     ; be edited from Tray -> Open Settings File.
     SaveExtraSettings()
@@ -276,6 +291,9 @@ SaveExtraSettings() {
     IniWrite, %g_ImpHotkey%,       %INI_PATH%, Impression, Hotkey
     IniWrite, %g_ImpRules%,        %INI_PATH%, Impression, ExtraRules
     IniWrite, %g_HubTrigger%,      %INI_PATH%, Hub, Trigger
+    IniWrite, %g_SignOn%,          %INI_PATH%, SignCheck, On
+    IniWrite, %g_SignKey%,         %INI_PATH%, SignCheck, Key
+    IniWrite, %g_SignModel%,       %INI_PATH%, SignCheck, Model
 }
 
 SaveSettings() {
@@ -584,6 +602,106 @@ ProofreadActiveReport() {
     }
 
     ShowProofreadPopup(reportText, apiResponse.flags)
+}
+
+; ----------------------------------------------------------------------------
+; CHECK BEFORE SIGNING
+; ----------------------------------------------------------------------------
+; The sign key (F12) in PowerScribe first has the report read for dictation
+; errors and contradictions by a quick model. Nothing found: the key goes on
+; to PowerScribe and the report signs. Something found: the report stays
+; open and the proofread window shows what. The key again on the same text
+; signs it as it is. A check that fails or is slow never stops the sign.
+; The key is passed on with SendLevel 1, so another program's F12 hotkey
+; still sees the sign; this hotkey is input level 1, so it does not catch
+; its own key.
+RegisterSignCheck() {
+    global g_SignOn, g_SignKey, g_SignBound
+    Hotkey, IfWinActive, ahk_exe Nuance.PowerScribe360.exe
+    if (g_SignBound != "") {
+        try Hotkey, %g_SignBound%, Off
+        g_SignBound := ""
+    }
+    if (g_SignOn && g_SignKey != "") {
+        hk := "$" . g_SignKey
+        try {
+            Hotkey, %hk%, SignCheckKey, On I1
+            g_SignBound := hk
+        }
+    }
+    Hotkey, IfWinActive
+}
+
+SignCheckKey:
+    SignCheck()
+return
+
+SignCheck() {
+    global g_SignBusy, g_SignHeld, g_SignModel, g_StripHeader
+    if (g_SignBusy)
+        return
+    if (!HaveKey()) {
+        SignPass("nokey")
+        return
+    }
+    if (CopyBlocked()) {
+        SignPass("nocopy")
+        return
+    }
+    g_SignBusy := true
+    savedClip := ClipboardAll
+    Clipboard := ""
+    Send, ^a
+    Sleep, 50
+    Send, ^c
+    ClipWait, 1
+    got := !ErrorLevel
+    text := got ? Trim(Clipboard, " `t`r`n") : ""
+    Clipboard := savedClip
+    savedClip := ""
+    if (StrLen(text) < 20) {
+        g_SignBusy := false
+        SignPass("nocopy")
+        return
+    }
+    ; The same text as the report just held back: sign it as it is.
+    if (g_SignHeld != "" && text == g_SignHeld) {
+        g_SignHeld := ""
+        g_SignBusy := false
+        SignPass("as-is")
+        return
+    }
+    check := g_StripHeader ? StripPatientHeader(text) : text
+    Notify("Checking the report before signing...", 0)
+    res := CallClaudeAPI(check, g_SignModel, "low", 12000, true)
+    Notify("", 0, true)
+    g_SignBusy := false
+    if (res.error) {
+        SignPass("skipped", "Report check skipped (" . SubStr(res.error, 1, 60) . "). Signed.")
+        return
+    }
+    n := res.flags.Length()
+    if (n = 0) {
+        g_SignHeld := ""
+        SignPass("clean")
+        return
+    }
+    ; Held back. Ctrl+Home ends the select-all, so typing cannot replace the report.
+    g_SignHeld := text
+    Send, ^{Home}
+    try HubRequest("POST", "/done?action=signcheck:held:" . n, 400)
+    ShowProofreadPopup(check, res.flags, "Not signed yet. Fix it, then press F12 to check and sign. Or press F12 now to sign it as it is.")
+}
+
+; Hands the sign key to PowerScribe.
+SignPass(why, msg := "") {
+    global g_SignKey
+    SendLevel, 1
+    Send, % "{" . g_SignKey . "}"
+    SendLevel, 0
+    try HubRequest("POST", "/done?action=signcheck:" . why, 400)
+    if (msg != "")
+        Notify(msg, 3000)
 }
 
 StripPatientHeader(t) {
@@ -957,8 +1075,13 @@ TestApiKey() {
 ; ----------------------------------------------------------------------------
 ; API: real proofreading call
 ; ----------------------------------------------------------------------------
-CallClaudeAPI(reportText) {
+; model / effort / waitMs: the sign check uses a quick model, low effort and
+; a short wait; the Proofread tool uses the AI settings' model. signing: only
+; errors that change the meaning come back (slips that read fine do not stop
+; a sign).
+CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, signing := false) {
     global g_ApiKey, g_Model, g_MaxTokens, g_Sensitivity
+    useModel := (model != "") ? model : g_Model
 
     sensDescriptor := ""
     if (g_Sensitivity = "conservative")
@@ -1017,6 +1140,14 @@ CallClaudeAPI(reportText) {
     . "`n   - 'subdural hematoma of the liver' -- subdural is intracranial"
     . "`n   - 'BI-RADS 4 lesion in the prostate' -- BI-RADS is for breast, not prostate"
     . "`n   When the same sentence names a SPECIFIC disease/classification (FIGO, BI-RADS, LI-RADS, TI-RADS, PI-RADS, named syndromes, organ-specific entities like 'varices', 'fibroid', 'aneurysm of X') AND a location that's not where that disease lives, FLAG IT."
+    . "`n`n**5. Contradictions within the report.** The report says one thing in one place and the opposite somewhere else. Read the whole report as one document and compare every statement about the same structure or finding, including FINDINGS against IMPRESSION."
+    . "`nExamples:"
+    . "`n- Findings: 'Acute fracture of the right fifth rib.' Impression: 'No acute fracture.'"
+    . "`n- Findings: 'No pneumothorax.' Impression: 'Small left pneumothorax.'"
+    . "`n- 'Left renal calculus' in the findings, 'right renal calculus' in the impression (laterality flip)"
+    . "`n- '1.2 cm nodule' in the findings, '2.1 cm nodule' in the impression (numbers that disagree)"
+    . "`n- 'The gallbladder is surgically absent.' and later 'Gallstones in the gallbladder.'"
+    . "`nFlag the phrase that is most likely wrong (usually the shorter or templated one) and say in the reason which other statement it contradicts."
     . "`n`n## DO NOT FLAG"
     . "`n- Templated phrases ('No acute findings', 'Unremarkable')"
     . "`n- Standard abbreviations (CT, MR, IV, PO, mm, cm)"
@@ -1026,12 +1157,13 @@ CallClaudeAPI(reportText) {
     . "`n`n## YOUR PROCESS"
     . "`nStep 1: Identify each section header in the report."
     . "`nStep 2: For each sentence, determine which section it belongs under."
-    . "`nStep 3: Ask FIVE questions for each sentence:"
+    . "`nStep 3: Ask SIX questions for each sentence:"
     . "`n   (a) Does it parse as fluent English?"
     . "`n   (b) Does its content match the section header?"
     . "`n   (c) Are all words plausible for radiology?"
     . "`n   (d) Singular/plural & laterality OK? (no plural body parts where singular is needed, no bilateral+right/left contradictions)"
     . "`n   (e) Disease-location consistent? If the sentence names a specific disease, classification system, or organ-specific entity, is the named anatomy a place that disease can actually occur?"
+    . "`n   (f) Does it agree with everything else the report says about the same structure (findings vs impression, side, size, present vs absent)?"
     . "`nStep 4: Flag anything failing any check. Sensitivity: " . sensDescriptor . "."
     . "`n`n## OUTPUT"
     . "`nReturn ONLY this JSON, nothing else, no markdown, no explanation:"
@@ -1046,12 +1178,22 @@ CallClaudeAPI(reportText) {
     . "`n- 'advice' is for cases where there's no simple text replacement. Use it for instructions like 'delete this line' or 'move to abdominal section'. Leave empty if 'replacement' is sufficient."
     . "`n`nIf nothing is wrong, return {""flags"":[]}."
 
+    if (signing)
+        systemPrompt .= "`n`n## THIS REPORT IS ABOUT TO BE SIGNED"
+            . "`nThe radiologist pressed Sign. Every flag you return stops the signing, so return ONLY errors that change what a reader would understand:"
+            . "`n- contradictions within the report (findings vs impression, present vs absent, sizes or numbers that disagree)"
+            . "`n- left/right or other laterality errors"
+            . "`n- a wrong word that changes the meaning ('an acute' for 'no acute', 'hip cholecystectomy', 'profusion' for 'perfusion' when it changes the finding)"
+            . "`n- content under the wrong anatomic section, or a disease in a place it cannot occur"
+            . "`n- garbled text a reader could not make sense of"
+            . "`nDo NOT return spelling slips, grammar, a missing or extra small word, punctuation, or awkward phrasing when the meaning is still clear. Those go out signed."
+            . "`nIf nothing changes the meaning, return {""flags"":[]}."
     userMsg := "Report to proofread:`n`n" . reportText
 
     body := "{"
-        . """model"":"      . JsonStr(g_Model) . ","
+        . """model"":"      . JsonStr(useModel) . ","
         . """max_tokens"":" . ApiMaxTokens(g_MaxTokens) . ","
-        . ApiExtras("medium")
+        . ApiExtras(effort)
         . """system"":"     . JsonStr(systemPrompt) . ","
         . """messages"":[{""role"":""user"",""content"":" . JsonStr(userMsg) . "}]"
         . "}"
@@ -1069,7 +1211,7 @@ CallClaudeAPI(reportText) {
         http.SetRequestHeader("Content-Type", "application/json")
         http.SetRequestHeader("x-api-key", g_ApiKey)
         http.SetRequestHeader("anthropic-version", API_VERSION)
-        http.SetTimeouts(10000, 10000, 30000, 120000)
+        http.SetTimeouts(5000, 5000, 15000, waitMs)
         http.Send(body)
         status := http.Status
         respText := http.ResponseText
@@ -1550,7 +1692,7 @@ ExtractJsonString(obj, key) {
 ; (The proofread window's globals are set up at the top of the script: an
 ; assignment down here, after the start-up section, would never run.)
 
-ShowProofreadPopup(reportText, flags) {
+ShowProofreadPopup(reportText, flags, note := "") {
     global IE  ; ActiveX control variable must be global/static inside a function
     global g_PopupFlags, g_PopupHwnd, g_ResolvedMap, g_PopupReport
 
@@ -1562,7 +1704,7 @@ ShowProofreadPopup(reportText, flags) {
 
     ; RadGesture's own window shows the results when it is running; this
     ; built-in window is the fallback.
-    if (ProofreadToHub(reportText, flags))
+    if (ProofreadToHub(reportText, flags, note))
         return
 
     htmlReport := BuildHighlightedHtml(reportText, flags)
@@ -1728,14 +1870,14 @@ return
 }
 
 ; Hands the results to RadGesture's proofread window. True when it shows them.
-ProofreadToHub(reportText, flags) {
+ProofreadToHub(reportText, flags, note := "") {
     global g_ProofHub, g_ProofSeq, g_ProofSessions, g_RingOpen, g_HubLastErr
     seq := g_ProofSeq + 1
     json := "{""seq"":" . seq . ",""report"":" . JsonAscii(reportText) . ",""flags"":["
     for i, f in flags
         json .= (i > 1 ? "," : "") . "{""phrase"":" . JsonAscii(f.phrase) . ",""reason"":" . JsonAscii(f.reason)
             . ",""replacement"":" . JsonAscii(f.replacement) . ",""advice"":" . JsonAscii(f.advice) . "}"
-    json .= "]}"
+    json .= "],""note"":" . JsonAscii(note) . "}"
     ; Generous: on a busy workstation the window can take a few seconds.
     resp := HubRequest("POST", "/proofread", 8000, json)
     if (resp != "ok") {
@@ -4128,6 +4270,7 @@ RunHubAction(a) {
         RegisterPriorHotkeys()
         RegisterToolHotkeys()
         RegisterHubHotkeys()
+        RegisterSignCheck()
         Menu, Tray, DeleteAll
         BuildTrayMenu()
     } else if (a = "suspend") {

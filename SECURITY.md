@@ -30,6 +30,14 @@ checked against the source in this repository; the file that does it is named.
   selected text (Ctrl+C), results are
   pasted where the cursor is. The clipboard is restored afterwards where the
   tool says so.
+- **Check before signing**: while PowerScribe is the active window, its
+  sign key (F12) is caught first. The helper copies the report (Ctrl+A,
+  Ctrl+C, clipboard restored), sends it to the Claude API (below), then
+  presses F12 itself so PowerScribe signs; when the check finds an error
+  that changes the meaning, it does not press F12 and shows the findings
+  instead. A failed or slow check (12 s) signs anyway. On by default once an
+  API key is set; Settings > AI tools > Check before signing turns it off
+  (`[SignCheck] On=0`), and then F12 goes straight to PowerScribe.
 - **Login functions** type the user's username and password into their own
   work programs. The password is asked once and **never saved**: it is
   typed into RadGesture's own password box, handed straight to the helper
@@ -53,7 +61,9 @@ checked against the source in this repository; the file that does it is named.
 The AI tools (Proofread, Impression, One-liner, Prior checklist) send the text
 they work on **to Anthropic's Claude API, `https://api.anthropic.com`**, using
 the user's own API key. That text is radiology report text and can contain
-patient information. Nothing is sent until the user runs one of these tools.
+patient information. Nothing is sent until the user runs one of these tools,
+or, with Check before signing on, presses F12 to sign in PowerScribe (then
+every report signed is sent, to a quick model, before it signs).
 Whether this is allowed is the user's organisation's decision; the tools can
 simply be left unused (no key = nothing is ever sent).
 
@@ -80,7 +90,7 @@ days is `HistoryDays` under `[Behavior]` in `RadGesture.ini` (1 to 365).
 | Connection | When |
 |---|---|
 | `127.0.0.1` (this PC only) between the app and its helper, with a random token (`src/main/bridge.js`) | Always, while running |
-| `https://api.anthropic.com` | Only when the user runs an AI tool or tests the key |
+| `https://api.anthropic.com` | Only when the user runs an AI tool, tests the key, or signs a report in PowerScribe with Check before signing on |
 | Web pages (reference links, Radiopaedia, PubMed, Google, OpenEvidence), opened in the user's browser | Only when the user picks one |
 
 Nothing else: no analytics, no telemetry, no update checks. The local

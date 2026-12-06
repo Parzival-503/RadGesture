@@ -700,6 +700,10 @@ def check_hotkey_targets(lines, labels, funcs):
         parts = split_top_commas(m.group(1))
         if len(parts) < 2:
             continue
+        # `Hotkey, IfWinActive, WinTitle` (and IfWin*/If) set a context; the
+        # second part is a window, not a target.
+        if re.match(r'^(?:if|ifwin(?:not)?(?:active|exist))$', parts[0].strip(), re.IGNORECASE):
+            continue
         target = parts[1].strip()
         if not target or target.lower() in ('on', 'off', 'toggle', 'alttab') or '%' in target:
             continue

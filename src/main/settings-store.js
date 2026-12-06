@@ -36,6 +36,8 @@ const AI_FIELDS = {
   priorExpireMinutes: ['Priors', 'ExpireMinutes', '30'],
   priorCapture: ['Priors', 'CaptureMode', 'clipboard'],
   toolbarAtStartup: ['Priors', 'ShowAtStartup', '1'],
+  signCheck: ['SignCheck', 'On', '1'],
+  signModel: ['SignCheck', 'Model', 'claude-haiku-5-5'],
 };
 const SHORTCUT_FIELDS = {
   trigger: ['Hub', 'Trigger', '^CapsLock'],
@@ -873,6 +875,7 @@ function createStore({ userDir, defaultMenuPath, libraryPath }) {
     readAI: () => {
       const v = readFields(AI_FIELDS);
       if (!MODELS.includes(v.model)) v.model = MODELS[0];
+      if (!['claude-haiku-5-5', 'claude-sonnet-5-5'].includes(v.signModel)) v.signModel = 'claude-haiku-5-5';
       v.apiKey = cleanKey(v.apiKey);
       return v;
     },

@@ -71,3 +71,8 @@ body.hide-done .card.done { display: none; }
 
 #toast { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 8px); background: var(--card-hi); border: 1px solid var(--line-hi); color: var(--ink); padding: 8px 14px; border-radius: 10px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; max-width: 80vw; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Why the window is open, when it is not the Proofread tool (a sign held back). */
+.pnote { display: flex; align-items: center; gap: 8px; margin: 8px 14px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--well)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--ink); font-size: 13px; }
+.pnote[hidden] { display: none; }
+.pnote .msym { color: var(--accent); font-size: 18px; }
