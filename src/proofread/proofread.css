@@ -76,3 +76,17 @@ body.hide-done .card.done { display: none; }
 .pnote { display: flex; align-items: center; gap: 8px; margin: 8px 14px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--well)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--ink); font-size: 13px; }
 .pnote[hidden] { display: none; }
 .pnote .msym { color: var(--accent); font-size: 18px; }
+
+.pnote #noteText { flex: 1; }
+.pnote .btn { flex: none; }
+.pnote .btn .msym { color: inherit; font-size: 17px; }
+
+/* How much a finding matters: one that changes the meaning, or a slip. */
+.sev { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; vertical-align: 1px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; padding: 1px 7px 1px 5px; border-radius: 999px; white-space: nowrap; }
+.sev .msym { font-size: 13px; }
+.sev.major { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
+.sev.minor { background: var(--line); color: var(--ink-3); padding-left: 7px; }
+.card.minor .num { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.report mark.minor { background: color-mix(in srgb, var(--warn) 16%, transparent); border-bottom-color: var(--warn); }
+.report mark.minor sup { color: var(--warn); }
+.report mark.minor.sel { background: color-mix(in srgb, var(--warn) 32%, transparent); box-shadow: 0 0 0 2px var(--warn); }

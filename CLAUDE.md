@@ -930,6 +930,36 @@ published work.
   1) reaches it again and is ignored (no study running). If RadGesture's
   hook is first, RadStopwatch sees only the replayed F12, at the real sign.
   Either way nothing is logged twice. Not tested on the workstation yet.
+  **Sign now** (owner, 2026-12-07): the window of a held sign (`sign:
+  true` in the `/proofread` JSON) has a Sign now button (and S): the hub
+  closes the window and queues `proof:sign:<seq>`; `SignFromWindow()`
+  brings PowerScribe up and `SignPass("button")` signs it as it is (no
+  second check). Not on a manual proofread, so it can never sign by
+  accident.
+  **Severity** (owner, 2026-12-07): every flag carries `severity` major
+  (changes what a reader understands) or minor (spelling, grammar, small
+  word); the window tags them ("Changes meaning" / "Minor"), lists major
+  first (`SortFlags`) and counts them in the pill. The sign check holds
+  only for a major flag (`HasMajorFlag`; one without a grade counts as
+  major), so a minor one Haiku returns anyway still signs
+  (`signcheck:minor:n`). Missed sentences the owner sends are collected in
+  the private rad-proofread repo (`misses/`), and the prompt is reworked
+  from that list in batches.
+- **Find in PowerScribe, when another window was clicked** (owner,
+  2026-12-07: Find sometimes did not open Find and Replace, usually after
+  clicking Sectra or PACS). The window to go back to was taken when the
+  results came in, after the AI call, so a click on Sectra while waiting
+  sent Find (and Ctrl+H) to Sectra. It is now taken when the report is
+  copied (`src` into `ShowProofreadPopup`), falling back to PowerScribe's
+  window if that one is gone (`ProofTarget`). `ActivateWindow()` tries
+  WinActivate twice, then SwitchToThisWindow (Windows can refuse the
+  front to a program that was not clicked last); Ctrl+H is pressed a
+  second time if the dialog did not appear; the dialog is looked for only
+  in PowerScribe's process (`ahk_pid`), and made topmost when filled, since
+  the always-on-top results window could cover it. The manual proofread
+  now ends its select-all with Ctrl+Home like the sign check (dictating
+  over a selected report replaced it), and its API errors are a toast,
+  never a MsgBox. Not confirmed on the workstation yet.
 - **Add prior / Add chart text copy for you** (`CaptureText`): Ctrl+C in the
   window you are in (Sectra has no right-click Copy, but Ctrl+C works),
   else what was already copied; the clipboard is put back. CaptureMode

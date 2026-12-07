@@ -35,7 +35,8 @@ checked against the source in this repository; the file that does it is named.
   Ctrl+C, clipboard restored), sends it to the Claude API (below), then
   presses F12 itself so PowerScribe signs; when the check finds an error
   that changes the meaning, it does not press F12 and shows the findings
-  instead. A failed or slow check (12 s) signs anyway. On by default once an
+  instead; the findings window's Sign now button presses F12 the same
+  way. A failed or slow check (12 s) signs anyway. On by default once an
   API key is set; Settings > AI tools > Check before signing turns it off
   (`[SignCheck] On=0`), and then F12 goes straight to PowerScribe.
 - **Login functions** type the user's username and password into their own

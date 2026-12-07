@@ -682,7 +682,12 @@ function cleanProof(d) {
     seq: Number(d && d.seq) || 0,
     report: s(d && d.report, 400000),
     note: s(d && d.note, 300),
-    flags: flags.map((f) => ({ phrase: s(f && f.phrase, 2000), reason: s(f && f.reason, 4000), replacement: s(f && f.replacement, 2000), advice: s(f && f.advice, 4000) })),
+    // A sign held back: the window offers Sign now.
+    sign: !!(d && d.sign === true),
+    flags: flags.map((f) => ({
+      phrase: s(f && f.phrase, 2000), reason: s(f && f.reason, 4000), replacement: s(f && f.replacement, 2000), advice: s(f && f.advice, 4000),
+      severity: ['major', 'minor'].includes(f && f.severity) ? f.severity : '',
+    })),
   };
 }
 
@@ -736,6 +741,16 @@ function registerProofreadIpc() {
     if (!current(seq)) return { ok: false, error: 'These results are out of date.' };
     if (!(supervisor && supervisor.status().connected) && !E2E) return { ok: false, error: 'RadGesture’s helper is not running (see Settings > Status).' };
     bridge.enqueue(`proof:find:${seq}:${Number(i) || 0}`);
+    return { ok: true };
+  });
+  // Sign now (a sign held back): the window steps aside so PowerScribe can
+  // come to the front, and the helper signs the report as it is.
+  ipcMain.handle('rgp:sign', (_e, seq) => {
+    if (!current(seq) || !proofData.sign) return { ok: false, error: 'These results are out of date.' };
+    if (!(supervisor && supervisor.status().connected) && !E2E) return { ok: false, error: 'RadGesture’s helper is not running: press F12 in PowerScribe.' };
+    bridge.enqueue(`proof:sign:${seq}`);
+    logEvent('proofread', 'sign now');
+    if (proofWin && !proofWin.isDestroyed()) proofWin.close();
     return { ok: true };
   });
   ipcMain.handle('rgp:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });

@@ -18,7 +18,8 @@
     </label>
     <button class="btn ghost small" id="close" title="Close (Esc)"><span class="msym">close</span></button>
   </header>
-  <div class="pnote" id="note" hidden><span class="msym">pending</span><span id="noteText"></span></div>
+  <div class="pnote" id="note" hidden><span class="msym">pending</span><span id="noteText"></span>
+    <button class="btn small primary" id="signNow" hidden title="Sign the report as it is (S)"><span class="msym">draw</span>Sign now</button></div>
   <div class="panes">
     <section class="report-pane">
       <div class="pane-head"><span class="msym">description</span>Report</div>
@@ -35,6 +36,7 @@
     <span><kbd>C</kbd> copy fix</span>
     <span><kbd>Space</kbd> resolve</span>
     <span><kbd>Esc</kbd> close</span>
+    <span id="signKey" hidden><kbd>S</kbd> sign now</span>
   </footer>
   <div id="toast" role="status"></div>
   <script src="../common/themes.js"></script>

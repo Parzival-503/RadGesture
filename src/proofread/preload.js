@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('rgp', {
   get: () => ipcRenderer.invoke('rgp:get'),
   find: (seq, i) => ipcRenderer.invoke('rgp:find', seq, i),
+  sign: (seq) => ipcRenderer.invoke('rgp:sign', seq),
   copy: (text) => ipcRenderer.invoke('rgp:copy', text),
   resolved: (seq, list) => ipcRenderer.invoke('rgp:resolved', seq, list),
   close: () => ipcRenderer.invoke('rgp:close'),

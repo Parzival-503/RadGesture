@@ -187,6 +187,7 @@ global g_SignModel := "claude-haiku-5-5"  ; [SignCheck] Model
 global g_SignBound := ""
 global g_SignBusy  := false
 global g_SignHeld  := ""                  ; the report text last held back (memory only)
+global g_PopupSign := false  ; the open results are a sign held back (they offer Sign now)
 global g_ProofSeq := 0      ; which proofread the hub window shows (its messages carry it)
 global g_ProofSessions := {} ; seq -> {report, flags}, until the hub says the window closed
 
@@ -549,7 +550,7 @@ ProofreadActiveReport() {
     global g_ApiKey, g_StripHeader, g_ShowOnEmpty
 
     if (!HaveKey()) {
-        MsgBox, 4144, RadGesture, No API key yet.`n`nPaste it in RadGesture Settings > AI tools (left-click the RadGesture tray icon).
+        Notify("Proofread needs the API key: paste it in Settings > AI tools.", 5000)
         OpenAiSettings()
         return
     }
@@ -558,6 +559,9 @@ ProofreadActiveReport() {
         return
     }
 
+    ; The window the report is in, taken now: Find goes back to it later,
+    ; even if another window (Sectra...) was clicked while the AI read.
+    src := WinExist("A")
     savedClip := ClipboardAll
     Clipboard := ""
     Send, ^a
@@ -571,6 +575,9 @@ ProofreadActiveReport() {
     }
     reportText := Clipboard
     Clipboard := savedClip
+    ; Ends the select-all, so dictating or typing cannot replace the report.
+    if (WinExist("A") = src)
+        Send, ^{Home}
 
     reportText := Trim(reportText, " `t`r`n")
     ; A finished report teaches Impression this radiologist's style (the hub
@@ -588,8 +595,10 @@ ProofreadActiveReport() {
     apiResponse := CallClaudeAPI(reportText)
     Notify("", 0, true)
 
+    ; Never a message box here: it takes the keyboard during dictation.
     if (apiResponse.error) {
-        MsgBox, 16, RadGesture - API error, % apiResponse.error
+        Notify("Proofread failed: " . FirstLine(apiResponse.error, 160) . " (details: AI > Last AI request)", 7000)
+        try HubRequest("POST", "/done?action=proofread:error", 400)
         return
     }
 
@@ -601,7 +610,36 @@ ProofreadActiveReport() {
         return
     }
 
-    ShowProofreadPopup(reportText, apiResponse.flags)
+    ShowProofreadPopup(reportText, SortFlags(apiResponse.flags), "", src)
+}
+
+; The first line of a message, at most n characters.
+FirstLine(msg, n) {
+    msg := Trim(msg, " `t`r`n")
+    p := RegExMatch(msg, "[`r`n]")
+    if (p)
+        msg := SubStr(msg, 1, p - 1)
+    return StrLen(msg) > n ? SubStr(msg, 1, n - 3) . "..." : msg
+}
+
+; Findings that change the meaning first, in the order they came.
+SortFlags(flags) {
+    out := []
+    for i, f in flags
+        if (f.severity != "minor")
+            out.Push(f)
+    for i, f in flags
+        if (f.severity = "minor")
+            out.Push(f)
+    return out
+}
+
+; True when at least one finding changes the meaning (one without a grade counts).
+HasMajorFlag(flags) {
+    for i, f in flags
+        if (f.severity != "minor")
+            return true
+    return false
 }
 
 ; ----------------------------------------------------------------------------
@@ -649,6 +687,7 @@ SignCheck() {
         return
     }
     g_SignBusy := true
+    src := WinExist("A")
     savedClip := ClipboardAll
     Clipboard := ""
     Send, ^a
@@ -681,16 +720,38 @@ SignCheck() {
         return
     }
     n := res.flags.Length()
-    if (n = 0) {
+    ; Only a finding that changes the meaning holds the sign; slips go out.
+    if (n = 0 || !HasMajorFlag(res.flags)) {
         g_SignHeld := ""
-        SignPass("clean")
+        SignPass(n ? "minor:" . n : "clean")
         return
     }
     ; Held back. Ctrl+Home ends the select-all, so typing cannot replace the report.
     g_SignHeld := text
     Send, ^{Home}
     try HubRequest("POST", "/done?action=signcheck:held:" . n, 400)
-    ShowProofreadPopup(check, res.flags, "Not signed yet. Fix it, then press F12 to check and sign. Or press F12 now to sign it as it is.")
+    ShowProofreadPopup(check, SortFlags(res.flags), "Not signed yet. Fix it and press F12 to check again, or sign it as it is.", src, true)
+}
+
+; "Sign now" in the window of a sign held back: PowerScribe in front, then
+; the sign key, without checking again.
+SignFromWindow() {
+    global g_PopupHwnd, g_SignHeld, g_PopupSign
+    if (!g_PopupSign)
+        return
+    g_PopupSign := false
+    g_SignHeld := ""
+    target := ProofTarget()
+    if (!target || !ActivateWindow(target)) {
+        JsToast("Could not bring PowerScribe to the front. Click in it and press F12.")
+        return
+    }
+    if (!WinActive("ahk_exe Nuance.PowerScribe360.exe")) {
+        Notify("Not signed: PowerScribe is not in front. Press F12 in it.", 4000)
+        return
+    }
+    Sleep, 120
+    SignPass("button")
 }
 
 ; Hands the sign key to PowerScribe.
@@ -1115,7 +1176,9 @@ CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, sig
     . "`n- 'Visua the distal abdomen' -- 'Visua' is a fragment; likely 'Visualization of'"
     . "`n- 'C multilevel noted on the out of 5 cm' -- ungrammatical word salad"
     . "`n- 'image lized portions' -- a word got split across a line break"
-    . "`nIf a phrase doesn't parse as fluent English on first read, FLAG IT."
+    . "`n- 'opacities ... keeping with scarring' -- a dropped small word; should be 'in keeping with'"
+    . "`n- 'Gaseous distention of bowel loops in the nonobstructive pattern' -- wrong article; 'the' points to a pattern already named, should be 'in a nonobstructive pattern'"
+    . "`nIf a phrase doesn't parse as fluent English on first read, FLAG IT. Dropped or wrong small words (in, of, a, the, no) count: a fixed phrase missing a word ('in keeping with', 'consistent with', 'compatible with', 'no evidence of') is a dictation slip."
     . "`n`n**3. Word substitutions (including phonetic confusions).** Real words that don't fit the radiology context. Often the engine picked a real word that SOUNDS like the dictated word but doesn't fit clinically."
     . "`nExamples:"
     . "`n- 'hip cholecystectomy' (likely arthroplasty)"
@@ -1124,6 +1187,10 @@ CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, sig
     . "`n- 'acute pancreatic cystic lesions' (likely 'A FEW pancreatic cystic lesions' -- 'acute' is a phonetic substitution for 'a few', and 'acute cyst' is clinically odd since cysts are typically chronic findings)"
     . "`n- 'no acute' vs 'an acute' (single-letter changes that flip meaning)"
     . "`n- 'in distinct' vs 'indistinct' (word-split phonetic error)"
+    . "`n- 'cerebral predominant emphysema' (likely 'centrilobular-predominant': emphysema occurs only in the lungs, and 'cerebral' is a sound-alike word from another organ)"
+    . "`n- 'reticular opacities in the right middle and lower lobectomy' (likely 'lobes': opacities sit in a lobe, not in an operation, and 'lobectomy' wrongly says a lobe was removed)"
+    . "`nA medical word from the WRONG ORGAN next to a finding is a sound-alike error: ask whether every organ word in the sentence fits the finding (emphysema = lungs; 'cerebral', 'renal', 'hepatic' with a lung finding is wrong)."
+    . "`nAn OPERATION word (-ectomy, -ostomy, -otomy, -plasty) where a body part belongs is an error: 'opacity in the lobectomy', 'nodule in the nephrectomy'. Unless the sentence is about the surgery or its bed ('lobectomy site', 'post-lobectomy changes'), the anatomy word was meant."
     . "`nWhen you see an adjective applied to a noun, ask: 'Is this modifier typical for this noun in radiology?' Be suspicious of 'acute' + chronic-type findings (cysts, sclerosis, atrophy, scarring, granuloma, calcification), or 'chronic' + acute-type findings (active bleed, new infarct). Unusual modifier+noun pairs are a hallmark of phonetic dictation errors."
     . "`nAlso ask: 'Can this descriptor physically apply to this thing at all?' A descriptor that is impossible for its noun is an error even when both words are spelled right. Examples: 'exophytic renal stones' (exophytic describes a mass or cyst growing out of an organ, never a stone: likely 'exophytic renal cysts' or 'nonobstructing renal stones'), 'enhancing calcification' or 'enhancing stone' (calcium does not enhance), 'septated stone', 'obstructing cyst' where a stone was meant, 'displaced' + a finding that cannot move, 'comminuted' + anything but a fracture. Flag it, name why the pair is impossible, and suggest the most likely intended word."
     . "`n`n**4. Clinical-consistency errors (singular/plural, laterality, disease-location mismatch).** Phrases that are grammatically valid and use real words, but are clinically wrong because they violate medical knowledge. These are subtle -- each sentence reads fine on its own, but a radiologist knows it doesn't make sense."
@@ -1166,9 +1233,10 @@ CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, sig
     . "`n   (e) Disease-location consistent? If the sentence names a specific disease, classification system, or organ-specific entity, is the named anatomy a place that disease can actually occur?"
     . "`n   (f) Does it agree with everything else the report says about the same structure (findings vs impression, side, size, present vs absent)?"
     . "`nStep 4: Flag anything failing any check. Sensitivity: " . sensDescriptor . "."
+    . "`nStep 5: Read the report once more, slowly, word by word, as if reading it aloud to the radiologist who dictated it. For every word ask: is this the word they meant, in this organ, for this finding? Dictation errors are real words that sound like the right one, so a sentence that reads smoothly can still hold one. Add anything found."
     . "`n`n## OUTPUT"
     . "`nReturn ONLY this JSON, nothing else, no markdown, no explanation:"
-    . "`n{""flags"":[{""phrase"":""<exact verbatim substring from the report>"",""reason"":""<which error type and why -- be specific about section if applicable>"",""replacement"":""<clean replacement text only, OR empty string if no direct replacement>"",""advice"":""<optional further guidance, e.g. 'delete this line', 'move to GI section'>""}]}"
+    . "`n{""flags"":[{""phrase"":""<exact verbatim substring from the report>"",""reason"":""<which error type and why -- be specific about section if applicable>"",""replacement"":""<clean replacement text only, OR empty string if no direct replacement>"",""advice"":""<optional further guidance, e.g. 'delete this line', 'move to GI section'>"",""severity"":""<major or minor>""}]}"
     . "`n`nFIELD RULES:"
     . "`n- 'phrase' MUST be an exact case-sensitive substring of the report so the UI can highlight it. Keep phrases short -- the specific bad span, not the whole sentence."
     . "`n- 'replacement' is text the user will literally paste into the report to replace the phrase. It MUST be ONLY the corrected text, NOTHING ELSE. No quotes, no explanations, no '(likely)', no 'remove this'. Examples:"
@@ -1176,6 +1244,7 @@ CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, sig
     . "`n     phrase='Visua the distal abdomen', replacement='Visualization of the distal abdomen'"
     . "`n     phrase='hip cholecystectomy', replacement='hip arthroplasty'"
     . "`n  If there is no clean substitution -- e.g. the line should be deleted or moved to another section -- set replacement to empty string."
+    . "`n- 'severity' is 'major' when the error changes what a reader would understand (a wrong word, organ, side, number, present/absent, a contradiction, content in the wrong section, garbled text) and 'minor' when the meaning is still clear (spelling, grammar, a dropped or wrong small word, punctuation). When unsure, 'major'."
     . "`n- 'advice' is for cases where there's no simple text replacement. Use it for instructions like 'delete this line' or 'move to abdominal section'. Leave empty if 'replacement' is sufficient."
     . "`n`nIf nothing is wrong, return {""flags"":[]}."
 
@@ -1187,8 +1256,9 @@ CallClaudeAPI(reportText, model := "", effort := "medium", waitMs := 120000, sig
             . "`n- a wrong word that changes the meaning ('an acute' for 'no acute', 'hip cholecystectomy', 'profusion' for 'perfusion' when it changes the finding)"
             . "`n- a descriptor that cannot apply to its noun ('exophytic renal stones': exophytic describes masses and cysts, not stones; 'enhancing calcification')"
             . "`n- content under the wrong anatomic section, or a disease in a place it cannot occur"
+            . "`n- a sound-alike word from the wrong organ ('cerebral predominant emphysema' for 'centrilobular'), or an operation word where a body part belongs ('lower lobectomy' for 'lower lobe')"
             . "`n- garbled text a reader could not make sense of"
-            . "`nDo NOT return spelling slips, grammar, a missing or extra small word, punctuation, or awkward phrasing when the meaning is still clear. Those go out signed."
+            . "`nDo NOT return spelling slips, grammar, a missing or extra small word, punctuation, or awkward phrasing when the meaning is still clear. Those go out signed. Every flag you return must have severity 'major'."
             . "`nIf nothing changes the meaning, return {""flags"":[]}."
     userMsg := "Report to proofread:`n`n" . reportText
 
@@ -1623,8 +1693,10 @@ FindMatchingBracket(s, openPos) {
 }
 
 ParseFlagObject(obj) {
-    out := { phrase: "", reason: "", replacement: "", advice: "", resolved: false }
+    out := { phrase: "", reason: "", replacement: "", advice: "", severity: "", resolved: false }
     out.phrase      := ExtractJsonString(obj, "phrase")
+    sev := ExtractJsonString(obj, "severity")
+    out.severity    := (sev = "minor") ? "minor" : (sev = "major") ? "major" : ""
     out.reason      := ExtractJsonString(obj, "reason")
     out.replacement := ExtractJsonString(obj, "replacement")
     out.advice      := ExtractJsonString(obj, "advice")
@@ -1694,19 +1766,21 @@ ExtractJsonString(obj, key) {
 ; (The proofread window's globals are set up at the top of the script: an
 ; assignment down here, after the start-up section, would never run.)
 
-ShowProofreadPopup(reportText, flags, note := "") {
+ShowProofreadPopup(reportText, flags, note := "", src := 0, sign := false) {
     global IE  ; ActiveX control variable must be global/static inside a function
-    global g_PopupFlags, g_PopupHwnd, g_ResolvedMap, g_PopupReport
+    global g_PopupFlags, g_PopupHwnd, g_ResolvedMap, g_PopupReport, g_PopupSign
 
     g_PopupFlags := flags
     g_ResolvedMap := {}  ; fresh for each popup
     g_PopupReport := reportText
-    ; Capture the window we copied the report from -- used for "Find in report"
-    g_PopupHwnd := WinExist("A")  ; current active window (PowerScribe)
+    ; The window the report was copied from (taken at copy time) -- Find goes
+    ; back to it.
+    g_PopupHwnd := src ? src : WinExist("A")
+    g_PopupSign := sign
 
     ; RadGesture's own window shows the results when it is running; this
     ; built-in window is the fallback.
-    if (ProofreadToHub(reportText, flags, note))
+    if (ProofreadToHub(reportText, flags, note, sign))
         return
 
     htmlReport := BuildHighlightedHtml(reportText, flags)
@@ -1872,14 +1946,15 @@ return
 }
 
 ; Hands the results to RadGesture's proofread window. True when it shows them.
-ProofreadToHub(reportText, flags, note := "") {
+ProofreadToHub(reportText, flags, note := "", sign := false) {
     global g_ProofHub, g_ProofSeq, g_ProofSessions, g_RingOpen, g_HubLastErr
     seq := g_ProofSeq + 1
     json := "{""seq"":" . seq . ",""report"":" . JsonAscii(reportText) . ",""flags"":["
     for i, f in flags
         json .= (i > 1 ? "," : "") . "{""phrase"":" . JsonAscii(f.phrase) . ",""reason"":" . JsonAscii(f.reason)
-            . ",""replacement"":" . JsonAscii(f.replacement) . ",""advice"":" . JsonAscii(f.advice) . "}"
-    json .= "],""note"":" . JsonAscii(note) . "}"
+            . ",""replacement"":" . JsonAscii(f.replacement) . ",""advice"":" . JsonAscii(f.advice)
+            . ",""severity"":" . JsonAscii(f.severity) . "}"
+    json .= "],""note"":" . JsonAscii(note) . ",""sign"":" . (sign ? "true" : "false") . "}"
     ; Generous: on a busy workstation the window can take a few seconds.
     resp := HubRequest("POST", "/proofread", 8000, json)
     if (resp != "ok") {
@@ -1905,9 +1980,9 @@ ProofDemo() {
         . "Pleura: Small right plural effusion " . Chr(8212) . " unchanged. " . Chr(8220) . "Stable" . Chr(8221) . "." . "`r`n`r`n"
         . "IMPRESSION:" . "`r`n" . "1. No acute findings."
     flags := []
-    flags.Push({ phrase: "plural effusion", reason: "Spelling: pleural.", replacement: "pleural effusion", advice: "" })
-    flags.Push({ phrase: "4.4 " . Chr(181) . "Ci", reason: "Unit looks wrong for a dose.", replacement: "4.4 mCi", advice: "Check the dose." })
-    ShowProofreadPopup(rpt, flags)
+    flags.Push({ phrase: "plural effusion", reason: "Spelling: pleural.", replacement: "pleural effusion", advice: "", severity: "minor" })
+    flags.Push({ phrase: "4.4 " . Chr(181) . "Ci", reason: "Unit looks wrong for a dose.", replacement: "4.4 mCi", advice: "Check the dose.", severity: "major" })
+    ShowProofreadPopup(rpt, SortFlags(flags))
 }
 
 ; JsonStr with every non-ASCII character as \uXXXX, so the body is plain
@@ -1925,6 +2000,7 @@ JsonAscii(s) {
 
 ; A message from RadGesture's proofread window, by the ring's action queue:
 ;   proof:find:<seq>:<i>        find finding <i> in PowerScribe
+;   proof:sign:<seq>            sign the report held back, as it is
 ;   proof:closed:<seq>:<i,i>    the window closed; these were ticked off
 ProofHubAction(a) {
     global g_ProofHub, g_ProofSeq, g_ProofSessions, g_LogHistory, g_RingOpen
@@ -1933,6 +2009,11 @@ ProofHubAction(a) {
     if (parts[2] = "find") {
         if (seq = g_ProofSeq)
             HandleFlagAction("find", parts[4] + 0)
+        return
+    }
+    if (parts[2] = "sign") {
+        if (seq = g_ProofSeq)
+            SignFromWindow()
         return
     }
     if (parts[2] != "closed")
@@ -1995,13 +2076,13 @@ HandleFlagAction(action, idx, arg := "") {
             JsToast("Working on previous find -- please wait")
             return
         }
-        if (!g_PopupHwnd || !WinExist("ahk_id " . g_PopupHwnd)) {
-            JsToast("Source window not found")
+        if (!ProofTarget()) {
+            JsToast("PowerScribe is not open, so there is nothing to search.")
             return
         }
 
         g_FindBusy := true
-        DoFindInSource(f.phrase, f.replacement)
+        try DoFindInSource(f.phrase, f.replacement)
         g_FindBusy := false
     } else if (action = "resolve") {
         ; Track resolved state so that when the popup closes we can log it.
@@ -2038,74 +2119,106 @@ HandleFlagAction(action, idx, arg := "") {
 ;   - No raw messages to the editor -> can't crash PowerScribe
 ; ----------------------------------------------------------------------------
 DoFindInSource(phrase, replacement := "") {
-    global g_PopupHwnd, g_ProofHub
+    global g_ProofHub
 
-    ; --- Step 1: Activate PowerScribe main window ---
-    WinActivate, ahk_id %g_PopupHwnd%
-    WinWaitActive, ahk_id %g_PopupHwnd%, , 1
-    if (ErrorLevel) {
-        JsToast("Could not activate PowerScribe")
-        return
-    }
+    target := ProofTarget()
+    WinGet, pid, PID, ahk_id %target%
+    ; Only PowerScribe's own Find and Replace (another program can have one).
+    dlgSpec := "Find and Replace ahk_pid " . pid
 
-    ; --- Step 2: An open Find and Replace dialog is reused as it is ---
+    ; --- An open Find and Replace dialog is reused as it is ---
     ; Closing it and pressing Ctrl+H again raced with the dialog going away:
     ; the press landed while it was still closing, nothing opened, and Find
     ; needed a second click. Its two boxes are simply overwritten below.
-    dlgHwnd := WinExist("Find and Replace")
+    dlgHwnd := WinExist(dlgSpec)
     if (dlgHwnd && !FindEditByYPosition(dlgHwnd, "top"))
         dlgHwnd := 0
     if (!dlgHwnd) {
-        ; --- Step 3: Open Find and Replace dialog ---
+        ; --- Bring PowerScribe up and press Ctrl+H, twice if needed ---
         ; We do NOT send ANY messages to PowerScribe's RichEdit editor.
         ; (Doing so crashed PowerScribe in previous versions of this script.)
         ; We just open the dialog and write directly into ITS edit controls.
-        ; The dialog is a separate window and is safe to manipulate.
-        Send, ^h
-
-        ; --- Step 4: Wait for the dialog to actually exist ---
-        WinWait, Find and Replace, , 3
-        if (ErrorLevel) {
-            JsToast("Find dialog did not open within 3 seconds")
+        ; Ctrl+H goes to the window in front, so PowerScribe must really be in
+        ; front first: right after a click on this window, Sectra or a PACS
+        ; window, the first try to bring it up can fail.
+        Loop, 2 {
+            if (WinExist(dlgSpec))
+                break
+            if (!ActivateWindow(target)) {
+                JsToast("Could not bring PowerScribe to the front. Click in the report, then press Find again.")
+                return
+            }
+            ; PowerScribe puts its cursor back in the report a moment after
+            ; it comes to the front; Ctrl+H before that opens nothing.
+            Sleep, % (A_Index = 1) ? 150 : 400
+            Send, ^h
+            waitS := (A_Index = 1) ? 1.5 : 2.5
+            WinWait, %dlgSpec%, , %waitS%
+        }
+        dlgHwnd := WinExist(dlgSpec)
+        if (!dlgHwnd) {
+            JsToast("PowerScribe's Find and Replace did not open. Click in the report, then press Find again.")
             return
         }
-        WinGet, dlgHwnd, ID, Find and Replace
     }
 
-    ; Stabilization: let the dialog finish constructing its child controls
-    Sleep, 150
-
-    ; --- Step 5: Identify the Find What and Replace With edit controls ---
-    ; Per inspection of PowerScribe 360 v11.0:
-    ;   - There are exactly 2 WindowsForms10.EDIT controls in the dialog
-    ;   - Top one (lower Y) = "Find What"
-    ;   - Bottom one (higher Y) = "Replace With"
-    findWhatCtrl   := FindEditByYPosition(dlgHwnd, "top")
+    ; --- The Find What (top) and Replace With (bottom) boxes ---
+    ; Per inspection of PowerScribe 360 v11.0 there are exactly 2
+    ; WindowsForms10.EDIT controls; they can take a moment to appear.
+    findWhatCtrl := 0
+    Loop, 10 {
+        findWhatCtrl := FindEditByYPosition(dlgHwnd, "top")
+        if (findWhatCtrl)
+            break
+        Sleep, 100
+    }
     replaceWithCtrl := FindEditByYPosition(dlgHwnd, "bottom")
-
     if (!findWhatCtrl) {
-        JsToast("Could not find the search box in dialog")
+        JsToast("Could not find the search box in PowerScribe's Find and Replace.")
         return
     }
+    if (replaceWithCtrl = findWhatCtrl)
+        replaceWithCtrl := 0
 
-    ; --- Step 6: Write the phrase into Find What ---
-    ; ControlSetText writes directly to a control's text buffer. It does
-    ; not involve keystrokes, focus, or clipboard. It's the standard,
-    ; safe way to populate a dialog field.
+    ; ControlSetText writes into the dialog's own boxes: no keystrokes, no
+    ; focus, no clipboard.
     ControlSetText, , %phrase%, ahk_id %findWhatCtrl%
-
-    ; --- Step 7: If we have a replacement, write it into Replace With ---
-    if (replacement != "" && replaceWithCtrl) {
+    if (replacement != "" && replaceWithCtrl)
         ControlSetText, , %replacement%, ahk_id %replaceWithCtrl%
-    }
 
-    ; --- Step 8: Make sure the dialog is foreground and the user can act ---
+    ; --- The dialog in front, above the results window (which stays on top) ---
+    WinSet, AlwaysOnTop, On, ahk_id %dlgHwnd%
     WinActivate, ahk_id %dlgHwnd%
 
-    JsToast(replacement != "" ? "Ready: Find What and Replace With filled" : "Ready: Find What filled")
+    JsToast(replacement != "" ? "Find and Replace is filled in: press Find Next, then Replace." : "Find What is filled in: press Find Next.")
     Sleep, 150
     if (!g_ProofHub)
         Gui, ProofGui:Show, NoActivate
+}
+
+; The window the report came from; if it is gone, PowerScribe's main window.
+ProofTarget() {
+    global g_PopupHwnd
+    if (g_PopupHwnd && WinExist("ahk_id " . g_PopupHwnd))
+        return g_PopupHwnd
+    return WinExist("ahk_exe Nuance.PowerScribe360.exe")
+}
+
+; Brings a window to the front, trying harder than one WinActivate: Windows
+; can refuse a program that was not the last one clicked. Any window of the
+; same program counts (a dialog of it may come up in its place).
+ActivateWindow(hwnd) {
+    WinGet, pid, PID, ahk_id %hwnd%
+    Loop, 3 {
+        if (A_Index < 3)
+            WinActivate, ahk_id %hwnd%
+        else
+            DllCall("SwitchToThisWindow", "Ptr", hwnd, "Int", 1)
+        WinWaitActive, ahk_id %hwnd%, , 0.6
+        if (!ErrorLevel || WinActive("ahk_pid " . pid))
+            return true
+    }
+    return false
 }
 
 ; ----------------------------------------------------------------------------

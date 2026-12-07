@@ -732,7 +732,7 @@ async function waitFor(fn, ms, step = 200) {
       // Invented report text (no patient data).
       const report = 'FINDINGS:\nThe left lobe has a 4 mm nodule.\nThe right lobe is clear.\nThere is no plural effusion.\n\nIMPRESSION:\nNo acute findings.';
       const flags = [
-        { phrase: 'plural effusion', reason: 'Likely misheard word.', replacement: 'pleural effusion', advice: '' },
+        { phrase: 'plural effusion', reason: 'Likely misheard word.', replacement: 'pleural effusion', advice: '', severity: 'major' },
         { phrase: 'the hilum shows', reason: 'Not in the text.', replacement: '', advice: 'Check the dictation.' },
         { phrase: 'left lobe', reason: 'Lobe without upper / lower.', replacement: '', advice: 'Say which lobe.' },
       ];
@@ -749,6 +749,10 @@ async function waitFor(fn, ms, step = 200) {
       if (pw) await pw.click('mark[data-i="1"]');
       const selCard = pw ? await pw.$eval('.card.sel', (c) => c.dataset.i).catch(() => '') : '';
       check('clicking a mark selects its finding', selCard === '1', selCard);
+      const tag = pw ? await pw.textContent('.card[data-i="1"] .sev').catch(() => '') : '';
+      const pill0 = pw ? await pw.textContent('#count') : '';
+      check('a finding that changes the meaning says so (card and count)', /Changes meaning/.test(tag) && /1 changes meaning/.test(pill0), `${tag} :: ${pill0}`);
+      check('a plain proofread offers no Sign now', pw ? await pw.$eval('#signNow', (b) => b.hidden) : false);
       if (pw) await pw.keyboard.press('Space');
       const pill = pw ? await pw.textContent('#count') : '';
       check('Space ticks the finding off (count updates)', /2 to check . 1 resolved/.test(pill), pill);
@@ -779,13 +783,20 @@ async function waitFor(fn, ms, step = 200) {
       const q2 = await reached('proof:closed:7:1');
       check('closing it tells the helper what was resolved (for the history)', q2.ok, q2.got);
       // A sign held back opens the same window, saying why.
-      const held = await call('POST', '/proofread', JSON.stringify({ seq: 8, report, flags: flags.slice(0, 1), note: 'Not signed yet. Fix it, then press F12 to check and sign.' }));
+      const held = await call('POST', '/proofread', JSON.stringify({ seq: 8, report, flags: flags.slice(0, 1), note: 'Not signed yet. Fix it and press F12 to check again, or sign it as it is.', sign: true }));
       const pw2 = await waitFor(async () => app.windows().find((w) => w.url().includes('proofread') && !w.isClosed()), 8000);
       const noteTxt = pw2 ? await waitFor(async () => { const t = await pw2.$eval('#note', (e) => (e.hidden ? '' : e.textContent)).catch(() => ''); return t || null; }, 4000) : '';
       check('a sign held back opens the proofread window with a line saying it is not signed', held === 'ok' && /Not signed yet/.test(noteTxt || ''), `${held} :: ${noteTxt}`);
+      const signBtn = pw2 ? await waitFor(async () => !(await pw2.$eval('#signNow', (b) => b.hidden).catch(() => true)), 3000) : false;
+      check('a sign held back offers Sign now', !!signBtn);
       if (pw2) await pw2.screenshot({ path: path.join(SHOTS, 'proofread-held.png') });
-      if (pw2) await pw2.keyboard.press('Escape').catch(() => {});
-      await sleep(500);
+      await drain();
+      if (pw2) await pw2.click('#signNow').catch(() => {});
+      const q3 = await reached('proof:sign:8');
+      check('Sign now asks the helper to sign the report', q3.ok, q3.got);
+      const gone = await waitFor(async () => !app.windows().some((w) => w.url().includes('proofread') && !w.isClosed()), 3000);
+      check('Sign now closes the window', !!gone);
+      await sleep(300);
       await drain();
       check('Esc closes the proofread window', !app.windows().some((w) => w.url().includes('proofread')));
 

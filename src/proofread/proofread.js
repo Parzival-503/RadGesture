@@ -5,6 +5,8 @@
 // "Find in PowerScribe" asks the helper to open PowerScribe's Find and
 // Replace with the phrase (and the fix) filled in; "Copy fix" puts the fix on
 // the clipboard. What is ticked off is told to the hub, for the history.
+// A sign held back by the check before signing also offers "Sign now".
+// Findings that change the meaning are marked as such; slips are "minor".
 (function () {
   const api = window.rgp;
   const T = window.RGThemes;
@@ -27,9 +29,13 @@
     toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
   }
 
+  const minor = (i) => (data.flags[i - 1] || {}).severity === 'minor';
+  const sevTag = (f) => (f.severity === 'major' ? `<span class="sev major" title="A reader would understand something different">${msym('priority_high')}Changes meaning</span>`
+    : f.severity === 'minor' ? '<span class="sev minor" title="The meaning is still clear">Minor</span>' : '');
+
   function renderReport() {
     $('report').innerHTML = PM.segments(data.report, data.flags)
-      .map((s) => (s.idx ? `<mark data-i="${s.idx}">${esc(s.text)}<sup>${s.idx}</sup></mark>` : esc(s.text)))
+      .map((s) => (s.idx ? `<mark data-i="${s.idx}"${minor(s.idx) ? ' class="minor"' : ''}>${esc(s.text)}<sup>${s.idx}</sup></mark>` : esc(s.text)))
       .join('');
   }
 
@@ -42,8 +48,8 @@
     $('cards').innerHTML = data.flags.map((f, k) => {
       const i = k + 1;
       const c = PM.context(data.report, hits[k]);
-      return `<div class="card" data-i="${i}" tabindex="-1">
-        <div class="chead"><span class="num">${i}</span><span class="phrase">${esc(f.phrase || '')}</span>
+      return `<div class="card${f.severity === 'minor' ? ' minor' : ''}" data-i="${i}" tabindex="-1">
+        <div class="chead"><span class="num">${i}</span><span class="phrase">${esc(f.phrase || '')}${sevTag(f)}</span>
           <button class="tick" data-act="resolve" title="Resolved (Space)">${msym('check_circle')}</button></div>
         ${c ? `<div class="ctx">${esc(c.before)}<b>${esc(c.match)}</b>${esc(c.after)}</div>`
             : `<div class="missing">${msym('search_off')}Not found word for word in the copied text</div>`}
@@ -62,7 +68,8 @@
     const n = data.flags.length;
     const left = n - done.size;
     const pill = $('count');
-    pill.textContent = !n ? 'No findings' : left ? `${left} to check` + (done.size ? ` · ${done.size} resolved` : '') : 'All resolved';
+    const major = data.flags.filter((f, k) => f.severity === 'major' && !done.has(k + 1)).length;
+    pill.textContent = !n ? 'No findings' : left ? `${left} to check` + (major ? ` · ${major} change${major > 1 ? '' : 's'} meaning` : '') + (done.size ? ` · ${done.size} resolved` : '') : 'All resolved';
     pill.classList.toggle('ok', !left);
     $('hideWrap').style.display = n ? '' : 'none';
     $('keys').style.display = n ? '' : 'none';
@@ -107,9 +114,20 @@
       await api.copy(f.replacement || '');
       return toast('Fix copied. Paste it with Ctrl+V.');
     }
+    if (what === 'sign') return signNow();
     if (what === 'find') {
       const r = await api.find(data.seq, i);
       toast(r && r.ok ? 'Opening Find and Replace in PowerScribe…' : (r && r.error) || 'RadGesture’s helper is not running.');
+    }
+  }
+
+  async function signNow() {
+    if (!data.sign) return;
+    $('signNow').disabled = true;
+    const r = await api.sign(data.seq);
+    if (!(r && r.ok)) {
+      $('signNow').disabled = false;
+      toast((r && r.error) || 'Could not sign from here: press F12 in PowerScribe.');
     }
   }
 
@@ -124,6 +142,9 @@
     hits = PM.locate(data.report, data.flags);
     $('note').hidden = !data.note;
     $('noteText').textContent = data.note || '';
+    $('signNow').hidden = !data.sign;
+    $('signNow').disabled = false;
+    $('signKey').hidden = !data.sign;
     done = new Set();
     sel = 0;
     renderReport();
@@ -150,10 +171,13 @@
   });
   $('hideResolved').addEventListener('change', (e) => document.body.classList.toggle('hide-done', e.target.checked));
   $('close').addEventListener('click', () => api.close());
+  $('signNow').addEventListener('click', signNow);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') return api.close();
-    if (e.ctrlKey || e.altKey || e.metaKey || !data.flags.length) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if ((e.key === 's' || e.key === 'S') && data.sign) { e.preventDefault(); return signNow(); }
+    if (!data.flags.length) return;
     const list = visible();
     const at = list.indexOf(sel);
     if (e.key === 'ArrowDown' || e.key === 'j') select(list[Math.min(list.length - 1, at + 1)] || list[0]);
