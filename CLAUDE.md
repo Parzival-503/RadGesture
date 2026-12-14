@@ -945,6 +945,10 @@ published work.
   (`signcheck:minor:n`). Missed sentences the owner sends are collected in
   the private rad-proofread repo (`misses/`), and the prompt is reworked
   from that list in batches.
+  **False alarms** go in the same folder. The first (owner, 2026-12-14):
+  a one-sided DVT ultrasound also scans the opposite common femoral /
+  great saphenous vein, and that line kept being flagged as a laterality
+  error. It is now in the prompt's DO NOT FLAG list and an exception in 4a.
 - **Find in PowerScribe, when another window was clicked** (owner,
   2026-12-07: Find sometimes did not open Find and Replace, usually after
   clicking Sectra or PACS). The window to go back to was taken when the
