@@ -3,7 +3,9 @@
 //   toolbar  the floating Prior checklist / chart text / Write toolbar
 //   card     a result or a question: Impression, the prior checklist,
 //            "empty the chart text?" (never takes focus, so Insert pastes
-//            into the report that still has the cursor)
+//            into the report that still has the cursor). Each kind has its
+//            own window ('card:<kind>'), so a one-liner's question never
+//            replaces an open checklist
 //   pick     the one-liner picker (takes the keyboard: 1-4, Esc)
 //   secret   the login password box (takes the keyboard). The password goes
 //            straight back to the helper over GET /secret, read once, and is
@@ -65,6 +67,9 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
   // The login password on its way to the helper: 'none' | 'wait' | 'ok' (+ value) | 'cancel'.
   let secret = { state: 'none' };
   const keys = (m) => m === 'pick' || m === 'secret';
+  // A window's key is its mode, except cards: 'card:<kind>'.
+  const base = (m) => (m.startsWith('card:') ? 'card' : m);
+  const cardKey = (kind) => 'card:' + (/^[a-z]{1,20}$/.test(kind || '') ? kind : 'result');
   const prefsFile = () => path.join(userDir(), 'panels.json');
   let prefs = {};
   try { prefs = JSON.parse(fs.readFileSync(prefsFile(), 'utf8')) || {}; } catch (_) { prefs = {}; }
@@ -72,12 +77,12 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
 
   const area = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const alive = (m) => wins[m] && !wins[m].isDestroyed();
-  const payload = (m) => Object.assign({ mode: m, theme: theme(), collapsed: !!(prefs.toolbar && prefs.toolbar.collapsed) }, data[m] || {});
+  const payload = (m) => Object.assign({ mode: base(m), theme: theme(), collapsed: !!(prefs.toolbar && prefs.toolbar.collapsed) }, data[m] || {});
 
   function make(m) {
     if (alive(m)) return wins[m];
     const a = area();
-    const w = WIDTH[m];
+    const w = WIDTH[base(m)];
     let x = a.x + a.width - w - 24, y = a.y + 96;
     if (m === 'toolbar' && prefs.toolbar && Number.isFinite(prefs.toolbar.x)) {
       // Back where it was left, if that spot is still on a screen.
@@ -85,9 +90,12 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
       const on = screen.getAllDisplays().some((d) => p.x >= d.workArea.x - 40 && p.x < d.workArea.x + d.workArea.width - 60 && p.y >= d.workArea.y - 10 && p.y < d.workArea.y + d.workArea.height - 40);
       if (on) ({ x, y } = p);
     }
-    if (m === 'card') {
+    if (base(m) === 'card') {
       const tb = alive('toolbar') && wins.toolbar.isVisible() ? wins.toolbar.getBounds() : null;
       if (tb) { x = Math.max(a.x + 8, tb.x - w - 12); y = tb.y; } else { y = a.y + 150; }
+      // Another card already up: this one goes under it, so both stay readable.
+      const up = Object.keys(wins).filter((k) => k !== m && base(k) === 'card' && alive(k) && wins[k].isVisible()).map((k) => wins[k].getBounds());
+      for (const b of up) if (Math.abs(b.x - x) < w && y < b.y + b.height && b.y < y + 160) y = Math.min(b.y + b.height + 8, a.y + a.height - 200);
     }
     if (keys(m)) {
       const c = screen.getCursorScreenPoint();
@@ -108,7 +116,7 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
     if (keys(m)) win.on('page-title-updated', (e) => e.preventDefault());
     win.on('closed', () => { if (wins[m] === win) delete wins[m]; });
     if (m === 'secret') win.on('hide', () => { if (secret.state === 'wait') secret = { state: 'cancel' }; });
-    win.loadFile(PAGE, { query: { mode: m } });
+    win.loadFile(PAGE, { query: { mode: base(m) } });
     wins[m] = win;
     return win;
   }
@@ -140,7 +148,12 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
       data.toolbar = clean('toolbar', d);
       if (data.toolbar.visible) show('toolbar');
       else hide('toolbar');
-    } else if (t === 'card' || t === 'pick') {
+    } else if (t === 'card') {
+      const k = cardKey(d.kind);
+      data[k] = clean(t, d);
+      show(k);
+      log(k, data[k].title);
+    } else if (t === 'pick') {
       data[t] = clean(t, d);
       show(t);
       log(t, data[t].title);
@@ -149,7 +162,11 @@ function createPanels({ BrowserWindow, screen, ipcMain, clipboard, userDir, them
       data.secret = clean('secret', d);
       show('secret');
       log('secret', 'asked');
-    } else if (t === 'card-close' || t === 'pick-close' || t === 'secret-close') {
+    } else if (t === 'card-close') {
+      // One kind, or (no kind) every card.
+      if (d.kind) hide(cardKey(d.kind));
+      else Object.keys(wins).filter((k) => base(k) === 'card').forEach(hide);
+    } else if (t === 'pick-close' || t === 'secret-close') {
       hide(t.slice(0, -6));
     } else if (t === 'toast') {
       data.toast = clean('toast', d);

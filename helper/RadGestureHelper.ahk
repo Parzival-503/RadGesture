@@ -3169,7 +3169,6 @@ PriorInfoJson() {
 }
 
 PriorListCard(hdr, sub, text, err, md) {
-    global g_ChartAskHub
     j := "{""t"":""card"",""kind"":""checklist"",""icon"":""checklist"",""title"":" . JsonAscii(hdr) . ",""sub"":" . JsonAscii(sub)
     if (err != "")
         j .= ",""error"":" . JsonAscii("Could not get a checklist.`n`n" . err) . ",""buttons"":[{""id"":""prior:clear"",""label"":""Clear priors"",""icon"":""delete_sweep""},{""id"":""close"",""label"":""Close""}]}"
@@ -3177,7 +3176,6 @@ PriorListCard(hdr, sub, text, err, md) {
         j .= ",""checks"":true,""priors"":" . PriorInfoJson() . ",""text"":" . JsonAscii(md) . ",""copy"":" . JsonAscii(text) . ",""buttons"":[{""id"":""priorlist:insert"",""label"":""Insert into report"",""icon"":""input"",""primary"":true,""keep"":true},{""id"":""copy"",""label"":""Copy"",""icon"":""content_copy""},{""id"":""prior:clear"",""label"":""Clear priors"",""icon"":""delete_sweep""}]}"
     if !HubUi(j)
         return false
-    g_ChartAskHub := false
     HubCardShown()
     return true
 }
@@ -3488,8 +3486,9 @@ ShowFlavorPicker() {
     Gui, Picker:Font, s10 cE6E6E6
 
     Gui, Picker:Add, Button, y+10 w260 h32 gPick_Full,    &1  Full medical one-liner
-    Gui, Picker:Add, Button, y+4  w260 h32 gPick_Onc,     &2  Oncologic history
-    Gui, Picker:Add, Button, y+4  w260 h32 gPick_Tx,      &3  Treatment timeline
+    Gui, Picker:Add, Button, y+4  w260 h32 gPick_Onc,     &2  Oncologic history (short)
+    Gui, Picker:Add, Button, y+4  w260 h32 gPick_OncD,    &3  Oncologic history (detailed)
+    Gui, Picker:Add, Button, y+4  w260 h32 gPick_Tx,      &4  Treatment timeline
 
     g_PickerHwnd := PickerHwnd
 
@@ -3500,7 +3499,7 @@ ShowFlavorPicker() {
     WinActivate, ahk_id %PickerHwnd%
 }
 
-; The one-liner picker drawn by the hub (1-3, arrows, Enter, Esc). Its choice
+; The one-liner picker drawn by the hub (1-4, arrows, Enter, Esc). Its choice
 ; comes back as pick:<flavor> or pick:cancel.
 PickerHub() {
     global g_PickerHub, g_FromChart, g_Chart
@@ -3508,7 +3507,8 @@ PickerHub() {
     sub := g_FromChart ? "From " . n . " chart piece" . (n = 1 ? "" : "s") : "From the copied text"
     j := "{""t"":""pick"",""title"":""One-liner"",""sub"":" . JsonAscii(sub) . ",""cancel"":""pick:cancel"",""options"":["
         . "{""id"":""pick:full"",""label"":""Full medical one-liner"",""hint"":""History and surgeries in one line"",""icon"":""notes""},"
-        . "{""id"":""pick:oncologic"",""label"":""Oncologic history"",""hint"":""Cancers, staging, treatment, current status"",""icon"":""oncology""},"
+        . "{""id"":""pick:oncologic"",""label"":""Oncologic history"",""hint"":""Short: cancers, dates, treatments, recurrences"",""icon"":""oncology""},"
+        . "{""id"":""pick:oncdetail"",""label"":""Oncologic history, detailed"",""hint"":""Also histology, stage and markers"",""icon"":""article""},"
         . "{""id"":""pick:treatment"",""label"":""Treatment timeline"",""hint"":""Dated procedures and treatments, oldest first"",""icon"":""medication""}]}"
     if !HubUi(j)
         return false
@@ -3523,7 +3523,7 @@ PickerHubChoice(choice) {
     if (!g_PickerHub)
         return
     g_PickerHub := false
-    if (g_PendingText = "" || !RegExMatch(choice, "^(full|oncologic|treatment)$")) {
+    if (g_PendingText = "" || !RegExMatch(choice, "^(full|oncologic|oncdetail|treatment)$")) {
         PanicTeardown("Cancelled")
         return
     }
@@ -3538,6 +3538,11 @@ return
 Pick_Onc:
     Gui, Picker:Destroy
     RunFlavor("oncologic")
+return
+
+Pick_OncD:
+    Gui, Picker:Destroy
+    RunFlavor("oncdetail")
 return
 
 Pick_Tx:
@@ -3556,13 +3561,16 @@ PickerGuiClose:
 return
 
 GetSystemPrompt(flavor) {
-    base := "You are a radiology one-liner generator. You will receive patient clinical text as input. Process it immediately and output the one-liner directly.`n`nABSOLUTE RULES:`n- Output ONLY the one-liner itself. Nothing else.`n- Do NOT acknowledge the task (no 'I understand', 'I'll generate', 'Here is', 'Ready to', etc.)`n- Do NOT ask for more information or clarification.`n- Do NOT explain what you are doing or about to do.`n- Do NOT add preamble, postamble, disclaimers, or commentary.`n- Do NOT wrap output in quotes, backticks, or markdown.`n- DO NOT include patient age or sex. Never start with '78yo M' or 'female with' or anything similar. Start directly with the medical content.`n- Use standard radiology abbreviations (s/p, w/, h/o, c/b, dx, etc.)`n- If a field is unknown, omit it silently -- never write 'unknown' or 'not specified'.`n- If the input is too sparse to produce a meaningful one-liner, output exactly: INSUFFICIENT DATA`n`n========================================`nDATE VERIFICATION PROTOCOL (MANDATORY)`n========================================`nThis is a CLINICAL SAFETY requirement. Hallucinated dates are a patient safety problem.`n`nBefore writing ANY date or year in your output, you MUST perform this check:`n`n  STEP 1: Locate the specific phrase in the source text that ties this exact date to this exact event.`n  STEP 2: The phrase must IMMEDIATELY adjoin the date or use unambiguous anchoring language ('on [date]', '[procedure] [date]', 'started [date]', 'completed [date]', 'from [date] to [date]', 'in [year]').`n  STEP 3: If you cannot point to such a phrase, OMIT THE DATE. Write the event without a date.`n`nABSOLUTELY FORBIDDEN:`n- Inferring a date from surrounding context (e.g., 'this event happened between these two dated events, so it must have been around X')`n- Estimating, approximating, rounding, or generalizing dates that are not explicitly given`n- Reusing a date from one event for a nearby event`n- Inferring an imaging study's date from the date of a result mentioned near it`n- Inferring a treatment's date from a related treatment's date`n- Inferring a diagnosis date from a procedure date (e.g., do not assume dx date = biopsy date unless explicitly stated)`n- Using numbers that are NOT dates (MRN digits, lab values, ages, stages, percentages, dosages, cycle counts, accession numbers, T/N/M numbers) as dates`n- Inventing a date because the output 'looks better' with one`n`nCRITICAL EXAMPLE -- this exact failure pattern must be avoided:`n  SOURCE: '...SBRT to the left upper lobe nodule 3/3/24-3/10/24. CT chest showed new mediastinal lymphadenopathy. Started pembrolizumab 9/9/24.'`n  WRONG OUTPUT: '...SBRT 3/3/24-3/10/24; CT chest 6/2024 showed new mediastinal LAD; started pembro 9/9/24...'  (CT chest has NO date in source -- '6/2024' was hallucinated by interpolating between the SBRT and immunotherapy dates)`n  CORRECT OUTPUT: '...SBRT 3/3/24-3/10/24; CT chest showed new mediastinal LAD; started pembro 9/9/24...'  (CT chest mentioned WITHOUT a date because none was given)`n`nThe principle: if a number does not appear in the source text adjacent to or anchored to a specific event, you may NOT write it as that event's date. An undated event is always preferable to a misdated event.`n`nYour entire response must be either the one-liner or 'INSUFFICIENT DATA'. No other output is permitted."
+    base := "You are a radiology one-liner generator. You will receive patient clinical text as input. Process it immediately and output the one-liner directly.`n`nABSOLUTE RULES:`n- Output ONLY the one-liner itself. Nothing else.`n- Do NOT acknowledge the task (no 'I understand', 'I'll generate', 'Here is', 'Ready to', etc.)`n- Do NOT ask for more information or clarification.`n- Do NOT explain what you are doing or about to do.`n- Do NOT add preamble, postamble, disclaimers, or commentary.`n- Do NOT wrap output in quotes, backticks, or markdown.`n- DO NOT include patient age or sex. Never start with '78yo M' or 'female with' or anything similar. Start directly with the medical content.`n- Use standard radiology abbreviations (s/p, w/, h/o, c/b, dx, etc.)`n- If a field is unknown, omit it silently -- never write 'unknown' or 'not specified'.`n- If the input is too sparse to produce a meaningful one-liner, output exactly: INSUFFICIENT DATA`n`n========================================`nDATE VERIFICATION PROTOCOL (MANDATORY)`n========================================`nThis is a CLINICAL SAFETY requirement. Hallucinated dates are a patient safety problem.`n`nBefore writing ANY date or year in your output, you MUST perform this check:`n`n  STEP 1: Locate the specific phrase in the source text that ties this exact date to this exact event.`n  STEP 2: The phrase must IMMEDIATELY adjoin the date or use unambiguous anchoring language ('on [date]', '[procedure] [date]', 'started [date]', 'completed [date]', 'from [date] to [date]', 'in [year]').`n  STEP 3: If you cannot point to such a phrase, OMIT THE DATE. Write the event without a date.`n`nABSOLUTELY FORBIDDEN:`n- Inferring a date from surrounding context (e.g., 'this event happened between these two dated events, so it must have been around X')`n- Estimating, approximating, rounding, or generalizing dates that are not explicitly given`n- Reusing a date from one event for a nearby event`n- Inferring an imaging study's date from the date of a result mentioned near it`n- Inferring a treatment's date from a related treatment's date`n- Inferring a diagnosis date from a procedure date (e.g., do not assume dx date = biopsy date unless explicitly stated)`n- Using numbers that are NOT dates (MRN digits, lab values, ages, stages, percentages, dosages, cycle counts, accession numbers, T/N/M numbers) as dates`n- Inventing a date because the output 'looks better' with one`n`nCRITICAL EXAMPLE -- this exact failure pattern must be avoided:`n  SOURCE: '...SBRT to the left upper lobe nodule 3/3/24-3/10/24. CT chest showed new mediastinal lymphadenopathy. Started pembrolizumab 9/9/24.'`n  WRONG OUTPUT: '...SBRT 3/3/24-3/10/24; CT chest 6/2024 showed new mediastinal LAD; started pembro 9/9/24...'  (CT chest has NO date in source -- '6/2024' was hallucinated by interpolating between the SBRT and immunotherapy dates)`n  CORRECT OUTPUT: '...SBRT 3/3/24-3/10/24; CT chest showed new mediastinal LAD; started pembro 9/9/24...'  (CT chest mentioned WITHOUT a date because none was given)`n`nThe principle: if a number does not appear in the source text adjacent to or anchored to a specific event, you may NOT write it as that event's date. An undated event is always preferable to a misdated event.`n`n========================================`nSEVERAL PIECES, REPEATED TEXT (MANDATORY)`n========================================`nThe input is often several excerpts copied from different notes ([Chart excerpt 1], [Chart excerpt 2]...), and notes copy each other, so the same history appears more than once, sometimes worded differently or with slightly different detail.`n- Read ALL the pieces first, then write ONE summary. Never summarize piece by piece, never write the same event twice.`n- The same event in different words is ONE event (e.g., 'L breast IDC s/p lumpectomy 4/2019' and 'left breast cancer, lumpectomy April 2019'). Keep the most specific version of it: the one with the exact date, the side, the named procedure.`n- If two pieces give DIFFERENT dates for the same event, use the one from a note that states it explicitly (an operative note, a pathology report); if you cannot tell, write the event without a date rather than pick one.`n- A later note can update an earlier one (a recurrence, a new metastasis, a treatment stopped): the summary reflects the whole story in time order, not the last note alone.`n- Ignore excerpt labels, note headers, signatures, copy-forward boilerplate and text that is not about this patient's history.`n`n========================================`nWHAT A RADIOLOGIST DOES NOT NEED (LEAVE IT OUT)`n========================================`nThis line goes in the history of a radiology report. The radiologist reads the images; they need the diagnoses, operations and treatments that change what they look for.`n- Do NOT include what prior imaging showed (no 'CT 5/2024 showed...', 'MRI with no evidence of disease', 'PET negative'). The radiologist compares the images directly. (The date example above mentions a CT only to show the date rule.)`n- Do NOT include how the patient is doing or feeling ('doing well', 'tolerating treatment', 'asymptomatic', 'feels well', ECOG / performance status), plans for upcoming visits, or social history.`n- Do NOT include medication lists, doses, vital signs or routine labs. A tumor marker (PSA, CEA, AFP, CA-125, CA 19-9) may stay only when the text gives it as rising or as the reason for the study.`n- Do NOT include who the doctors are, where care happened, or insurance/administrative details.`n- Prefer fewer, high-value words: one fact once, in the order a radiologist would want to know it.`n`nYour entire response must be either the one-liner or 'INSUFFICIENT DATA'. No other output is permitted."
 
     if (flavor = "full") {
-        return base . "`n`nOUTPUT FORMAT: A single-sentence medical summary in radiology style. Start directly with the most clinically significant condition -- NEVER with age or sex. Pattern: [pertinent PMH including cancers, cardiac, pulm, renal, endocrine, neuro] s/p [pertinent surgeries/procedures with years if known]. Keep it scannable. 1-3 lines maximum. Order conditions by clinical significance, not chronologically. Example of correct format: 'HTN, DM2, CAD s/p CABG 2019, CKD3.' Example of WRONG format: '78yo M w/ HTN...'"
+        return base . "`n`nOUTPUT FORMAT: A single-sentence medical summary in radiology style. Start directly with the most clinically significant condition -- NEVER with age or sex. Pattern: [pertinent PMH including cancers, cardiac, pulm, renal, endocrine, neuro] s/p [pertinent surgeries/procedures with years if known]. Keep it scannable. 1-3 lines maximum. Order conditions by clinical significance, not chronologically. A cancer here is named with its main treatment and any recurrence, without histology, stage or markers (the oncologic flavors carry those). Surgeries that change anatomy on imaging (resections, transplants, bypasses, stents, joint replacements, hardware, ostomies) always stay; minor procedures that leave nothing on imaging go. Example of correct format: 'HTN, DM2, CAD s/p CABG 2019, CKD3, colon cancer s/p R hemicolectomy 2018.' Example of WRONG format: '78yo M w/ HTN...'"
     }
     if (flavor = "oncologic") {
-        return base . "`n`nOUTPUT FORMAT: A focused oncologic summary. Start directly with the cancer -- NEVER with age or sex. Include: primary cancer(s), staging (TNM or stage if available), date of diagnosis ONLY if explicitly stated, treatments (surgery, chemo regimens, radiation, immunotherapy, targeted therapy) with dates ONLY if explicitly stated, and current disease status (NED, stable, progression, recurrence). If multiple cancers, list each with its own treatment string.`n`nDATE DISCIPLINE FOR THIS FLAVOR:`n- The diagnosis date is ONLY included when the source text uses explicit language like 'diagnosed [date]', 'dx [date]', 'biopsy-proven [date]', 'pathology dated [date]'.`n- Numbers next to a cancer term (e.g., 'breast cancer, T2N1M0, ER+ 95%') are NOT dates -- do not interpret stage values, percentages, lab values, or other clinical numbers as diagnosis dates.`n- If you have a cancer with no clearly-anchored diagnosis date, write the cancer without a date. Example: 'breast cancer, ER+ HER2-, s/p lumpectomy and adjuvant chemo' is correct when no dx date is given. Do NOT invent or guess.`n- Same rule for each treatment date.`n`nPattern with dates available: '[Cancer] dx [date], s/p [treatment] [date], currently [status].'`nPattern without dates: '[Cancer], s/p [treatment], currently [status].'`nGood example: 'Stage IIIA NSCLC dx 3/2023, s/p RUL lobectomy 5/2023, adjuvant carbo/pem x4, currently NED.'`nGood example (no clear dates): 'Stage IIIA NSCLC, s/p RUL lobectomy and adjuvant carbo/pem, currently NED.'`nWRONG: '67yo F w/ stage IIIA NSCLC dx 2020' -- when 2020 was not explicitly tied to the diagnosis."
+        return base . "`n`nOUTPUT FORMAT: A SHORT oncologic history in radiology style. Start directly with the cancer -- NEVER with age or sex. For each cancer, in order of diagnosis: the cancer by organ and side ('L breast cancer', 'rectal cancer', 'RCC'), when it was diagnosed (only if explicitly stated), every treatment with its date when given (surgery by name, chemo, radiation, immunotherapy, hormone or targeted therapy, ablation, transplant), and every recurrence or new metastasis with its site and date, each followed by its own treatment.`n`nLEAVE OUT for this flavor (the detailed flavor carries them): histologic type and subtype (adenocarcinoma, IDC, clear cell...), grade, TNM and stage numbers, receptor status (ER/PR/HER2), mutations and molecular markers, margins, lymph node counts, individual drug names (write 'chemo' or the regimen's short name, not every drug), cycle counts, radiation dose, and any current-status phrase ('currently NED', 'stable', 'doing well', 'no evidence of disease'). Recurrence, progression and metastasis are EVENTS and stay, with their dates.`n`nDATE DISCIPLINE FOR THIS FLAVOR:`n- A diagnosis date only with explicit language ('diagnosed [date]', 'dx [date]', 'biopsy-proven [date]').`n- Numbers next to a cancer term (stage, percentages, receptor values, lab values) are NOT dates.`n- Same rule for every treatment and recurrence date. No anchored date: write the event without one.`n`nPattern: '[Cancer] dx [date], s/p [treatment] [date], [treatment] [date]; [recurrence/metastasis site] [date], s/p [treatment] [date].' Separate different cancers with '. '`nGood example: 'L breast cancer dx 3/2019, s/p lumpectomy 4/2019, XRT 2019, tamoxifen; liver mets 8/2023 on chemo since 9/2023. Prostate cancer s/p prostatectomy 2015.'`nGood example (no clear dates): 'Rectal cancer s/p chemoradiation and LAR.'`nWRONG: 'Stage IIIA ER+/PR+ HER2- grade 2 IDC of the L breast dx 3/2019, s/p lumpectomy, currently NED and doing well, CT 6/2024 without recurrence.' (histology, stage, receptors, status and prior imaging do not belong in this flavor)"
+    }
+    if (flavor = "oncdetail") {
+        return base . "`n`nOUTPUT FORMAT: A DETAILED oncologic history. Start directly with the cancer -- NEVER with age or sex. For each cancer, in order of diagnosis: the cancer with side, histologic type, grade, stage or TNM and key markers (receptor status, mutations) when stated; date of diagnosis ONLY if explicitly stated; every treatment (surgery by name, chemo regimens, radiation, immunotherapy, targeted or hormone therapy, ablation, transplant) with dates ONLY if explicitly stated; every recurrence, progression or new metastasis with its site and date, and its treatment. If multiple cancers, give each its own sentence.`n`nStill LEAVE OUT (see above): what prior imaging showed, how the patient is doing, performance status, and current-status phrases ('currently NED', 'stable', 'doing well'). A recurrence or progression is an event and stays.`n`nDATE DISCIPLINE FOR THIS FLAVOR:`n- The diagnosis date is ONLY included when the source text uses explicit language like 'diagnosed [date]', 'dx [date]', 'biopsy-proven [date]', 'pathology dated [date]'.`n- Numbers next to a cancer term (e.g., 'breast cancer, T2N1M0, ER+ 95%') are NOT dates -- do not interpret stage values, percentages, lab values, or other clinical numbers as diagnosis dates.`n- If a cancer has no clearly anchored diagnosis date, write it without a date. Do NOT invent or guess.`n- Same rule for each treatment date.`n`nPattern: '[Cancer, histology, stage, markers] dx [date], s/p [treatment] [date], [treatment] [date]; [recurrence site] [date], s/p [treatment] [date].'`nGood example: 'Stage IIIA RUL adenocarcinoma (EGFR+) dx 3/2023, s/p RUL lobectomy 5/2023, adjuvant carbo/pem x4; brain met 2/2024 s/p SRS 3/2024, on osimertinib.'`nWRONG: '67yo F w/ stage IIIA NSCLC dx 2020, currently NED, CT 6/2024 stable' -- age/sex, a status phrase, prior imaging, and 2020 was not explicitly tied to the diagnosis."
     }
     if (flavor = "treatment") {
         return base . "`n`nOUTPUT FORMAT: A chronological treatment/procedure timeline. NEVER include age or sex. One line per major intervention. Each line as: [YYYY or MM/YYYY] -- [procedure or treatment]. Include surgeries, chemotherapy regimens, radiation courses, major procedures (ablation, embolization, transplant), and significant hospitalizations only if treatment-relevant. Sort oldest to newest. Omit routine office visits and imaging.`n`nDATE DISCIPLINE FOR THIS FLAVOR:`n- ONLY include an entry if the source text explicitly ties a date to that specific procedure or treatment with anchoring language ('underwent [proc] on [date]', 's/p [proc] [date]', 'started [tx] [date]', 'completed [tx] [date]').`n- A procedure mentioned without an explicit date should be OMITTED from this flavor -- this is the date-focused flavor and undated entries defeat its purpose. Better to have a short accurate timeline than a long timeline with guessed dates.`n- Numbers near treatment terms that are not clearly dates (cycle counts, dosages, percentages, lab values) must NEVER be reinterpreted as dates."
@@ -3783,13 +3791,15 @@ PanicTeardown(reason := "") {
 }
 
 RunFlavor(flavor) {
-    global g_PendingText, g_SavedClip, g_Busy, g_FromChart, g_OneLiners
-    Toast("Generating " . flavor . " one-liner...", "info", 0)  ; persistent toast
+    global g_PendingText, g_SavedClip, g_Busy, g_FromChart, g_OneLiners, g_Chart
+    Toast("Writing the " . FlavorName(flavor) . " one-liner...", "info", 0)  ; persistent toast
 
     ; Extraction only, no creative gap-filling with dates. (No temperature:
     ; the 5.5 models reject it.)
     wrappedUser := "Generate the one-liner from this patient text. Output the one-liner only:`n`n---`n" . g_PendingText . "`n---"
-    result := PostClaude(GetSystemPrompt(flavor), wrappedUser, 400, "low")
+    ; Several chart pieces need merging (the same history copied into more
+    ; than one note): a little more thinking for that.
+    result := PostClaude(GetSystemPrompt(flavor), wrappedUser, 400, (g_FromChart && g_Chart.Length() > 1) ? "medium" : "low")
 
     KillToast()
 
@@ -3880,7 +3890,7 @@ ChartAskClose() {
     global g_ChartAskHwnd, g_ChartAskHub
     if (g_ChartAskHub) {
         g_ChartAskHub := false
-        HubUi("{""t"":""card-close""}")
+        HubUi("{""t"":""card-close"",""kind"":""ask""}")
     }
     if (g_ChartAskHwnd) {
         Gui, ChartAsk:Destroy
@@ -3893,6 +3903,8 @@ FlavorName(flavor) {
         return "Full"
     if (flavor = "oncologic")
         return "Oncologic"
+    if (flavor = "oncdetail")
+        return "Oncologic, detailed"
     if (flavor = "treatment")
         return "Treatment timeline"
     return flavor
@@ -3903,6 +3915,8 @@ FlavorLabel(flavor) {
         return "Full"
     if (flavor = "oncologic")
         return "Onc"
+    if (flavor = "oncdetail")
+        return "Onc detail"
     if (flavor = "treatment")
         return "Tx Hx"
     return flavor
@@ -4148,7 +4162,6 @@ ShowImpression(text, err) {
 
 ; The impression in the hub's card: Insert into report, Copy, OpenEvidence.
 ImpressionCard(text, err) {
-    global g_ChartAskHub
     j := "{""t"":""card"",""kind"":""impression"",""icon"":""summarize"",""title"":""Impression"""
     if (err != "")
         j .= ",""error"":" . JsonAscii(err) . ",""buttons"":[{""id"":""imp:oe"",""label"":""Open in OpenEvidence"",""icon"":""open_in_new""},{""id"":""close"",""label"":""Close""}]}"
@@ -4156,7 +4169,6 @@ ImpressionCard(text, err) {
         j .= ",""sub"":""Copied to the clipboard"",""text"":" . JsonAscii(text) . ",""buttons"":[{""id"":""imp:insert"",""label"":""Insert into report"",""icon"":""input"",""primary"":true},{""id"":""copy"",""label"":""Copy"",""icon"":""content_copy""},{""id"":""imp:oe"",""label"":""OpenEvidence"",""icon"":""open_in_new"",""keep"":true}]}"
     if !HubUi(j)
         return false
-    g_ChartAskHub := false
     HubCardShown()
     return true
 }

@@ -613,3 +613,15 @@ test('PACS > Image keeps the ring open after each tool, in the shipped rings and
   assert.strictEqual(items[1].stay, undefined, 'only the Image ring');
   assert.ok(m.migrated.includes('image-keep-open'));
 });
+
+test('migration onc-detailed: the detailed oncologic one-liner joins the One-liner ring after Oncologic', () => {
+  const m = { version: 2, categories: [{ id: 'ai', name: 'AI Tools', items: [{ name: 'One-liner', items: [
+    { name: 'Full', icon: 'notes', action: 'helper:oneliner:full' },
+    { name: 'Oncologic', icon: 'ti:ribbon-health', action: 'helper:oneliner:oncologic' },
+    { name: 'Treatment', icon: 'medication', action: 'helper:oneliner:treatment' }] }] }] };
+  require("../src/main/settings-store").migrate(m, { functions: [] });
+  const names = m.categories[0].items[0].items.map((x) => x.action);
+  assert.deepStrictEqual(names.slice(0, 4), ['helper:oneliner:full', 'helper:oneliner:oncologic', 'helper:oneliner:oncdetail', 'helper:oneliner:treatment']);
+  require("../src/main/settings-store").migrate(m, { functions: [] });
+  assert.strictEqual(m.categories[0].items[0].items.filter((x) => x.action === 'helper:oneliner:oncdetail').length, 1, 'once only');
+});

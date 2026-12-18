@@ -937,7 +937,27 @@ async function waitFor(fn, ms, step = 200) {
       await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'impression', icon: 'summarize', title: 'Impression', sub: 'Copied to the clipboard', text: 'No acute findings in the chest.',
         buttons: [{ id: 'imp:insert', label: 'Insert into report', icon: 'input', primary: true }, { id: 'copy', label: 'Copy', icon: 'content_copy' }, { id: 'imp:oe', label: 'OpenEvidence', icon: 'open_in_new', keep: true }] }));
       await sleep(600);
-      if (cw) await cw.screenshot({ path: path.join(SHOTS, 'impression-card.png') }).catch(() => {});
+      // Each kind of card is its own window: the impression does not replace
+      // the checklist, and neither does the one-liner's "Empty the chart text?".
+      const cardWith = (re) => waitFor(async () => {
+        for (const w of app.windows().filter((x) => x.url().includes('panel') && x.url().includes('mode=card'))) {
+          if (re.test(await w.textContent('#shell').catch(() => ''))) return w;
+        }
+        return null;
+      }, 6000);
+      const iw = await cardWith(/No acute findings in the chest/);
+      if (iw) await iw.screenshot({ path: path.join(SHOTS, 'impression-card.png') }).catch(() => {});
+      await call('POST', '/ui', JSON.stringify({ t: 'card', kind: 'ask', icon: 'playlist_remove', title: 'Empty the chart text?', sub: '2 pieces made this one-liner',
+        buttons: [{ id: 'chart:clear', label: 'Empty it', icon: 'delete_sweep', primary: true }, { id: 'chart:keep', label: 'Keep for another', icon: 'bookmark' }] }));
+      const aw = await cardWith(/Empty the chart text\?/);
+      const visibleCards = async () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible() && /mode=card/.test(w.webContents.getURL())).length);
+      const stillChecklist = cw ? /Check on: CT CHEST/.test(await cw.textContent('#shell').catch(() => '')) : false;
+      check('the one-liner\'s "Empty the chart text?" opens beside the checklist, not over it', !!aw && stillChecklist && (await visibleCards()) >= 3, `ask:${!!aw} checklist:${stillChecklist} cards:${await visibleCards()}`);
+      if (aw) await aw.screenshot({ path: path.join(SHOTS, 'chart-ask.png') }).catch(() => {});
+      await call('POST', '/ui', JSON.stringify({ t: 'card-close', kind: 'ask' }));
+      await sleep(300);
+      check('closing the question leaves the checklist open', (await visibleCards()) === 2, String(await visibleCards()));
+      await call('POST', '/ui', JSON.stringify({ t: 'card-close' }));
       await call('POST', '/ui', JSON.stringify({ t: 'pick', title: 'One-liner', sub: 'From the copied text', cancel: 'pick:cancel', options: [
         { id: 'pick:full', label: 'Full medical one-liner', hint: 'History and surgeries in one line', icon: 'notes' },
         { id: 'pick:oncologic', label: 'Oncologic history', hint: 'Cancers, staging, treatment, current status', icon: 'oncology' }] }));

@@ -902,6 +902,27 @@ published work.
   is emptied or expires, when the first chart piece of a new patient is
   added, or when a one-liner is made from freshly copied text (a new
   patient). Memory only, never written to disk.
+- **Two tools, two colours** (owner, 2026-12-18: the toolbar did not make
+  clear the checklist and the one-liner are different tools). Each is its
+  own box (`.tool`, `--tc`) with a name, what it is for, its pieces and its
+  own buttons: Prior checklist in the theme accent, One-liner in
+  `--accent-2` (`themes.js cssVars`: the palette's second colour, peach on
+  Graphite), with its One-liner button inside its box (it used to sit under
+  Write and check). Report (Proofread, Impression) is a plain section below.
+  Folded, each tool's buttons sit in a pill of its colour.
+- **Each card kind is its own window** (owner, 2026-12-18: a one-liner's
+  "Empty the chart text?" replaced an open checklist). `panels.js` keys
+  cards `card:<kind>` (checklist, impression, ask), stacks a new one under
+  an open one, and `card-close` with a kind closes only that one.
+- **One-liner** (owner, 2026-12-18): every flavor merges repeated history
+  across chart pieces (one event once, the most specific version, no date
+  when two pieces disagree) and leaves out prior imaging results, how the
+  patient is doing, status phrases, meds and labs (except a rising tumor
+  marker). **Oncologic is now short**: cancers, diagnosis dates,
+  treatments, recurrences and metastases with dates; no histology, grade,
+  stage, receptors or "currently NED". **Onc detailed** (`oncdetail`, picker
+  3, migration `onc-detailed`) keeps histology, stage and markers. More than
+  one chart piece runs at effort medium. Not tried on real charts yet.
 - **Check before signing** (owner, 2026-12-06: dictation typos he "has no
   business having", e.g. "fracture" in the findings and "no fracture" in
   the impression). F12 in PowerScribe (`[SignCheck] Key`, a `$` hotkey under

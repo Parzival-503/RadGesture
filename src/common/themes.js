@@ -125,6 +125,10 @@
     const src = t[part] || {};
     const out = Object.keys(src).map((k) => ['--' + kebab(k), String(src[k])]);
     out.push([part === 'ring' ? '--font' : '--theme-font', t.font]);
+    // A second colour for the UI, so two tools side by side (the AI toolbar's
+    // prior checklist and one-liner) never look like one: the palette's
+    // second colour, or a warm peach next to Graphite's blue.
+    if (part === 'ui') out.push(['--accent-2', t.palette ? t.palette[1] : '#e9a86b']);
     return out;
   }
 

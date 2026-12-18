@@ -280,6 +280,11 @@
               "action": "helper:oneliner:oncologic"
             },
             {
+              "name": "Onc detailed",
+              "icon": "article",
+              "action": "helper:oneliner:oncdetail"
+            },
+            {
               "name": "Treatment",
               "icon": "medication",
               "action": "helper:oneliner:treatment"

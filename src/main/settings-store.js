@@ -709,6 +709,19 @@ function migrate(m, lib) {
     done.push('image-keep-open');
     changed = true;
   }
+  if (!done.includes('onc-detailed')) {
+    // The oncologic one-liner is now the short one (cancers, dates,
+    // treatments, recurrences); the long one (histology, stage, markers) is
+    // "Onc detailed", next to it in the One-liner ring when there is room.
+    const ai = m.categories.find((c) => c.id === 'ai');
+    const ol = ai && (ai.items || []).find((it) => Array.isArray(it.items) && it.items.some((x) => x.action === 'helper:oneliner:oncologic'));
+    if (ol && ol.items.length < M_MAX && !ol.items.some((x) => x.action === 'helper:oneliner:oncdetail')) {
+      const at = ol.items.findIndex((x) => x.action === 'helper:oneliner:oncologic');
+      ol.items.splice(at + 1, 0, { name: 'Onc detailed', icon: 'article', action: 'helper:oneliner:oncdetail' });
+    }
+    done.push('onc-detailed');
+    changed = true;
+  }
   if (changed) m.migrated = done;
   return changed;
 }

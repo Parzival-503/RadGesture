@@ -78,21 +78,27 @@
       iconBtn('close', 'Hide the toolbar (ring > AI Tools > Toolbar brings it back)', (e) => act('toolbar:hide', e.currentTarget), { id: 'tbClose' })));
     if (collapsed) {
       const badge = (n) => (n ? h('span', { class: 'badge' }, String(n)) : null);
+      // Folded: each tool keeps its own colour, so the two never blur together.
       return [head, h('div', { class: 'tbmini' },
-        h('button', { class: 'ib big', title: 'Add prior (highlighted text, or what you copied)', onclick: (e) => act('prior:add', e.currentTarget) }, msym('post_add'), badge(P.length)),
-        h('button', { class: 'ib big', title: 'Make the prior checklist', disabled: !P.length, onclick: (e) => act('prior:checklist', e.currentTarget) }, msym('checklist')),
-        h('span', { class: 'sep' }),
-        h('button', { class: 'ib big', title: 'Add chart text for the one-liner', onclick: (e) => act('chart:add', e.currentTarget) }, msym('playlist_add'), badge(C.length)),
+        h('span', { class: 'mtool t1', title: 'Prior checklist' },
+          h('button', { class: 'ib big', title: 'Prior checklist: add a prior (highlighted text, or what you copied)', onclick: (e) => act('prior:add', e.currentTarget) }, msym('post_add'), badge(P.length)),
+          h('button', { class: 'ib big', title: 'Prior checklist: make the checklist', disabled: !P.length, onclick: (e) => act('prior:checklist', e.currentTarget) }, msym('checklist'))),
+        h('span', { class: 'mtool t2', title: 'One-liner' },
+          h('button', { class: 'ib big', title: 'One-liner: add chart text', onclick: (e) => act('chart:add', e.currentTarget) }, msym('playlist_add'), badge(C.length)),
+          h('button', { class: 'ib big', title: 'One-liner: make it', onclick: (e) => act('oneliner', e.currentTarget) }, msym('short_text'))),
         h('span', { class: 'sep' }),
         h('button', { class: 'ib big', title: 'Proofread the report', onclick: (e) => act('proofread', e.currentTarget) }, msym('spellcheck')),
-        h('button', { class: 'ib big', title: 'Impression', onclick: (e) => act('impression', e.currentTarget) }, msym('summarize')),
-        h('button', { class: 'ib big', title: 'One-liner', onclick: (e) => act('oneliner', e.currentTarget) }, msym('short_text')))];
+        h('button', { class: 'ib big', title: 'Impression', onclick: (e) => act('impression', e.currentTarget) }, msym('summarize')))];
     }
-    const group = (icon, title, n, ...body) => h('section', { class: 'grp' },
-      h('div', { class: 'gh' }, msym(icon), h('span', {}, title), n ? h('span', { class: 'pcount' }, String(n)) : null),
+    // Two separate tools, each in its own coloured box with what it is for,
+    // its own pieces and its own buttons, then the report tools.
+    const tool = (cls, icon, title, what, n, ...body) => h('section', { class: 'grp tool ' + cls },
+      h('div', { class: 'gh' }, h('span', { class: 'tico' }, msym(icon)),
+        h('span', { class: 'gtt' }, h('span', { class: 'gname' }, title), h('span', { class: 'gwhat' }, what)),
+        n ? h('span', { class: 'pcount' }, String(n)) : null),
       ...body);
     return [head,
-      group('history', 'Prior checklist', P.length,
+      tool('t1', 'fact_check', 'Prior checklist', 'What to recheck from prior reports', P.length,
         chips(P, 'P', 'prior:remove', 'Highlight a prior report, then Add prior.'),
         h('div', { class: 'prow' },
           // The next step is the highlighted one: Add prior, then Checklist.
@@ -103,10 +109,11 @@
         // The last checklist stays until the priors are emptied: one click brings it back.
         d.checklist ? h('button', { class: 'kept', id: 'tbChecklistShow', title: 'Show the checklist again', onclick: (e) => act('priorlist:show', e.currentTarget) },
           msym('fact_check'), h('span', {}, h('b', {}, 'Checklist'), ` ${d.checklist} finding${d.checklist === 1 ? '' : 's'}`), h('span', { class: 'go' }, 'Show')) : null),
-      group('description', 'One-liner chart text', C.length,
+      tool('t2', 'short_text', 'One-liner', 'The patient\u2019s history in one line', C.length,
         chips(C, 'C', 'chart:remove', 'Highlight parts of the chart, Add each one, then One-liner.'),
         h('div', { class: 'prow' },
-          h('button', { class: 'btn small', id: 'tbChartAdd', onclick: (e) => act('chart:add', e.currentTarget) }, msym('add'), 'Add chart text'),
+          h('button', { class: 'btn small' + (C.length ? '' : ' primary'), id: 'tbChartAdd', onclick: (e) => act('chart:add', e.currentTarget) }, msym('add'), 'Add chart text'),
+          h('button', { class: 'btn small' + (C.length ? ' primary' : ''), id: 'tbOneLiner', title: C.length ? 'Make a one-liner from the chart text' : 'Make a one-liner from the highlighted text', onclick: (e) => act('oneliner', e.currentTarget) }, msym('short_text'), 'One-liner'),
           h('span', { class: 'grow' }),
           iconBtn('delete_sweep', 'Empty the chart text (and its one-liners)', (e) => act('chart:clear', e.currentTarget), { disabled: !C.length && !O.length || null, id: 'tbChartClear' })),
         // One-liners made for this patient, one per kind, until the chart text
@@ -122,11 +129,11 @@
                 el.replaceChildren(msym('check'));
                 setTimeout(() => el.replaceChildren(msym('content_copy')), 1200);
               }, { 'data-copy': String(i + 1) }))))) : null),
-      group('edit_note', 'Write and check', 0,
-        h('div', { class: 'prow three' },
+      h('section', { class: 'grp' },
+        h('div', { class: 'gh plain' }, msym('edit_note'), h('span', {}, 'Report')),
+        h('div', { class: 'prow two' },
           h('button', { class: 'btn small', id: 'tbProofread', title: 'Proofread the report the cursor is in', onclick: (e) => act('proofread', e.currentTarget) }, msym('spellcheck'), 'Proofread'),
-          h('button', { class: 'btn small', id: 'tbImpression', onclick: (e) => act('impression', e.currentTarget) }, msym('summarize'), 'Impression'),
-          h('button', { class: 'btn small', id: 'tbOneLiner', onclick: (e) => act('oneliner', e.currentTarget) }, msym('short_text'), 'One-liner'))),
+          h('button', { class: 'btn small', id: 'tbImpression', onclick: (e) => act('impression', e.currentTarget) }, msym('summarize'), 'Impression'))),
       h('div', { class: 'foot' }, msym('ads_click'), 'Highlight text, then Add: RadGesture copies it for you.')];
   }
 
