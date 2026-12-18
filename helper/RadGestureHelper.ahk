@@ -610,7 +610,9 @@ ProofreadActiveReport() {
         return
     }
 
-    ShowProofreadPopup(reportText, SortFlags(apiResponse.flags), "", src)
+    ; From PowerScribe, the window offers Sign: happy with the report, sign it
+    ; from there instead of closing it and pressing F12.
+    ShowProofreadPopup(reportText, SortFlags(apiResponse.flags), "", src, IsPowerScribe(src))
 }
 
 ; The first line of a message, at most n characters.
@@ -733,8 +735,9 @@ SignCheck() {
     ShowProofreadPopup(check, SortFlags(res.flags), "Not signed yet. Fix it and press F12 to check again, or sign it as it is.", src, true)
 }
 
-; "Sign now" in the window of a sign held back: PowerScribe in front, then
-; the sign key, without checking again.
+; Sign in the proofread window (a sign held back, or a proofread of a
+; PowerScribe report): PowerScribe in front, then the sign key, without
+; checking again.
 SignFromWindow() {
     global g_PopupHwnd, g_SignHeld, g_PopupSign
     if (!g_PopupSign)
@@ -742,7 +745,8 @@ SignFromWindow() {
     g_PopupSign := false
     g_SignHeld := ""
     target := ProofTarget()
-    if (!target || !ActivateWindow(target)) {
+    if (!target || !ActivateWindow(target, true)) {
+        try HubRequest("POST", "/done?action=signcheck:no-front:" . FrontWindowInfo(), 400)
         JsToast("Could not bring PowerScribe to the front. Click in it and press F12.")
         return
     }
@@ -1984,7 +1988,11 @@ ProofDemo() {
     flags := []
     flags.Push({ phrase: "plural effusion", reason: "Spelling: pleural.", replacement: "pleural effusion", advice: "", severity: "minor" })
     flags.Push({ phrase: "4.4 " . Chr(181) . "Ci", reason: "Unit looks wrong for a dose.", replacement: "4.4 mCi", advice: "Check the dose.", severity: "major" })
-    ShowProofreadPopup(rpt, SortFlags(flags))
+    ; Made from the window in front, like a real proofread: a PowerScribe
+    ; window (or the test's stand-in for one) gets Sign, and Find goes back to it.
+    src := WinExist("A")
+    WinGetTitle, t, ahk_id %src%
+    ShowProofreadPopup(rpt, SortFlags(flags), "", src, IsPowerScribe(src) || t = "PowerScribe stand-in")
 }
 
 ; JsonStr with every non-ASCII character as \uXXXX, so the body is plain
@@ -2143,10 +2151,13 @@ DoFindInSource(phrase, replacement := "") {
         ; Ctrl+H goes to the window in front, so PowerScribe must really be in
         ; front first: right after a click on this window, Sectra or a PACS
         ; window, the first try to bring it up can fail.
+        tries := 0
         Loop, 2 {
             if (WinExist(dlgSpec))
                 break
-            if (!ActivateWindow(target)) {
+            tries := A_Index
+            if (!ActivateWindow(target, true)) {
+                try HubRequest("POST", "/done?action=find:no-front:" . FrontWindowInfo(), 400)
                 JsToast("Could not bring PowerScribe to the front. Click in the report, then press Find again.")
                 return
             }
@@ -2159,9 +2170,11 @@ DoFindInSource(phrase, replacement := "") {
         }
         dlgHwnd := WinExist(dlgSpec)
         if (!dlgHwnd) {
+            try HubRequest("POST", "/done?action=find:no-dialog:" . FrontWindowInfo(), 400)
             JsToast("PowerScribe's Find and Replace did not open. Click in the report, then press Find again.")
             return
         }
+        try HubRequest("POST", "/done?action=find:opened:" . tries, 400)
     }
 
     ; --- The Find What (top) and Replace With (bottom) boxes ---
@@ -2176,6 +2189,7 @@ DoFindInSource(phrase, replacement := "") {
     }
     replaceWithCtrl := FindEditByYPosition(dlgHwnd, "bottom")
     if (!findWhatCtrl) {
+        try HubRequest("POST", "/done?action=find:no-box", 400)
         JsToast("Could not find the search box in PowerScribe's Find and Replace.")
         return
     }
@@ -2207,20 +2221,46 @@ ProofTarget() {
 }
 
 ; Brings a window to the front, trying harder than one WinActivate: Windows
-; can refuse a program that was not the last one clicked. Any window of the
-; same program counts (a dialog of it may come up in its place).
-ActivateWindow(hwnd) {
+; can refuse a program that was not the last one clicked. With exact, only
+; that window counts: keys sent next (Ctrl+H, the sign key) must reach the
+; report's window, not a floating toolbar or another window of the same
+; program, where they do nothing. Without it any window of the program
+; counts (a dialog of it may come up in its place).
+ActivateWindow(hwnd, exact := false) {
     WinGet, pid, PID, ahk_id %hwnd%
-    Loop, 3 {
-        if (A_Index < 3)
+    Loop, 4 {
+        if (A_Index = 3) {
+            ; Un-minimise first: a minimised window takes the front but
+            ; shows nothing and takes no keys.
+            WinGet, mm, MinMax, ahk_id %hwnd%
+            if (mm = -1)
+                WinRestore, ahk_id %hwnd%
+        }
+        if (A_Index < 4)
             WinActivate, ahk_id %hwnd%
         else
             DllCall("SwitchToThisWindow", "Ptr", hwnd, "Int", 1)
         WinWaitActive, ahk_id %hwnd%, , 0.6
-        if (!ErrorLevel || WinActive("ahk_pid " . pid))
+        if (!ErrorLevel)
+            return true
+        if (!exact && WinActive("ahk_pid " . pid))
             return true
     }
     return false
+}
+
+; Is this window PowerScribe's?
+IsPowerScribe(hwnd) {
+    return hwnd && WinExist("ahk_id " . hwnd . " ahk_exe Nuance.PowerScribe360.exe") ? true : false
+}
+
+; What is in front, for Status when Find or Sign could not reach PowerScribe:
+; the program and the window kind only, never a title (a title can name the
+; patient).
+FrontWindowInfo() {
+    WinGet, exe, ProcessName, A
+    WinGetClass, cls, A
+    return RegExReplace(exe . "/" . cls, "[^A-Za-z0-9._/-]", "")
 }
 
 ; ----------------------------------------------------------------------------
@@ -2234,7 +2274,9 @@ FindEditByYPosition(dlgHwnd, which) {
     Loop, Parse, ctrlList, `n
     {
         ctrlName := A_LoopField
-        if !InStr(ctrlName, ".EDIT.")
+        ; PowerScribe's boxes are WindowsForms10.EDIT...; a plain Win32 Edit
+        ; counts too.
+        if !(InStr(ctrlName, ".EDIT.") || RegExMatch(ctrlName, "^Edit\d+$"))
             continue
         ControlGetPos, , cy, , , %ctrlName%, ahk_id %dlgHwnd%
         if (which = "top" && cy < bestY) || (which = "bottom" && cy > bestY) {

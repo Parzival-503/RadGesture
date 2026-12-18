@@ -752,7 +752,7 @@ async function waitFor(fn, ms, step = 200) {
       const tag = pw ? await pw.textContent('.card[data-i="1"] .sev').catch(() => '') : '';
       const pill0 = pw ? await pw.textContent('#count') : '';
       check('a finding that changes the meaning says so (card and count)', /Changes meaning/.test(tag) && /1 changes meaning/.test(pill0), `${tag} :: ${pill0}`);
-      check('a plain proofread offers no Sign now', pw ? await pw.$eval('#signNow', (b) => b.hidden) : false);
+      check('a proofread of text not from PowerScribe offers no Sign', pw ? await pw.$eval('#signNow', (b) => b.hidden) : false);
       if (pw) await pw.keyboard.press('Space');
       const pill = pw ? await pw.textContent('#count') : '';
       check('Space ticks the finding off (count updates)', /2 to check . 1 resolved/.test(pill), pill);
@@ -796,6 +796,19 @@ async function waitFor(fn, ms, step = 200) {
       check('Sign now asks the helper to sign the report', q3.ok, q3.got);
       const gone = await waitFor(async () => !app.windows().some((w) => w.url().includes('proofread') && !w.isClosed()), 3000);
       check('Sign now closes the window', !!gone);
+      await sleep(300);
+      await drain();
+      // A proofread you start yourself in PowerScribe offers Sign too, with
+      // no "not signed" line: happy with it, sign from the window.
+      await call('POST', '/proofread', JSON.stringify({ seq: 9, report, flags: flags.slice(0, 1), sign: true }));
+      const pw3 = await waitFor(async () => app.windows().find((w) => w.url().includes('proofread') && !w.isClosed()), 8000);
+      const sign3 = pw3 ? await waitFor(async () => !(await pw3.$eval('#signNow', (b) => b.hidden).catch(() => true)), 3000) : false;
+      const note3 = pw3 ? await pw3.$eval('#note', (e) => e.hidden).catch(() => false) : false;
+      check('a proofread of a PowerScribe report offers Sign in its top bar', !!sign3 && note3);
+      if (pw3) await pw3.screenshot({ path: path.join(SHOTS, 'proofread-sign.png') });
+      if (pw3) await pw3.keyboard.press('s').catch(() => {});
+      const q4 = await reached('proof:sign:9');
+      check('S signs from it', q4.ok, q4.got);
       await sleep(300);
       await drain();
       check('Esc closes the proofread window', !app.windows().some((w) => w.url().includes('proofread')));
@@ -1423,6 +1436,81 @@ async function waitFor(fn, ms, step = 200) {
         const pwSeen = fs.existsSync(pwOut) ? fs.readFileSync(pwOut, 'utf8') : 'nothing';
         check('the password box takes the keyboard: typing goes into it, not the window behind', pwDone === 'done pw:demo:ok:6' && /active=RadGesture password\|notepad=$/.test(pwSeen), `${pwDone} :: ${pwSeen}`);
         try { execFileSync('taskkill', ['/F', '/IM', 'notepad.exe'], { timeout: 15000 }); } catch (_) {}
+
+        // Proofread Find and Sign, with another program clicked in between
+        // (the owner: Find did not open Find and Replace after a click on
+        // Sectra). A stand-in PowerScribe with a report box: Ctrl+H opens its
+        // "Find and Replace" (two boxes), F12 writes down a sign. The
+        // proofread is made from it, Notepad is clicked, then the proofread
+        // window; Find must still fill the stand-in's Find What, and Sign
+        // must reach the stand-in.
+        const psOut = path.join(userData, 'fake-ps.txt');
+        try { fs.unlinkSync(psOut); } catch (_) {}
+        try { fs.unlinkSync(psOut + '.ready'); } catch (_) {}
+        const fakePs = path.join(userData, 'fake-ps.ahk');
+        fs.writeFileSync(fakePs, [
+          '#NoTrayIcon', '#SingleInstance Force', '#Persistent', 'SetTitleMatchMode, 3',
+          'Gui, Add, Edit, w400 h120 vRep, EXAMINATION: CT CHEST. Small right plural effusion.',
+          'Gui, Show, w420 h140, PowerScribe stand-in',
+          'OnMessage(0x100, "Key")',
+          'SetTimer, Watch, 250',
+          'FileAppend, ready, ' + psOut + '.ready',
+          'return',
+          'Key(wParam) {',
+          '  if (wParam = 0x48 && GetKeyState("Ctrl")) {',
+          '    FileAppend, ctrl+h|, ' + psOut,
+          '    IfWinExist, Find and Replace',
+          '      return 0',
+          '    Gui, 2:Add, Edit, x10 y10 w220 vWhat',
+          '    Gui, 2:Add, Edit, x10 y44 w220 vWith',
+          '    Gui, 2:Show, w240 h80, Find and Replace',
+          '    return 0',
+          '  }',
+          '  if (wParam = 0x7B) {',
+          '    FileAppend, signed|, ' + psOut,
+          '    return 0',
+          '  }',
+          '}',
+          'Watch:',
+          '  IfWinExist, Find and Replace',
+          '  {',
+          '    ControlGetText, w, Edit1, Find and Replace',
+          '    if (w != "" && w != last) {',
+          '      last := w',
+          '      FileAppend, what=%w%|, ' + psOut,
+          '    }',
+          '  }',
+          'return', ''].join('\r\n'));
+        const { spawn: spawnPs } = require('child_process');
+        const ps = spawnPs(process.env.AHK_EXE, [fakePs], { stdio: 'ignore' });
+        await waitFor(async () => fs.existsSync(psOut + '.ready'), 10000);
+        const ahkDo = (lines) => {
+          const f = path.join(userData, 'ps-step.ahk');
+          fs.writeFileSync(f, ['#NoTrayIcon', 'SetTitleMatchMode, 3'].concat(lines, ['ExitApp', '']).join('\r\n'));
+          spawnSync(process.env.AHK_EXE, [f], { timeout: 20000 });
+        };
+        ahkDo(['WinActivate, PowerScribe stand-in', 'WinWaitActive, PowerScribe stand-in, , 5']);
+        await runVia('proof:demo');
+        const ppw = await waitFor(async () => app.windows().find((w) => w.url().includes('proofread') && !w.isClosed()), 10000);
+        if (ppw) await ppw.waitForSelector('.card [data-act="find"]', { timeout: 6000 }).catch(() => {});
+        // Another program clicked while reading the results, then the
+        // proofread window itself (as a click on its Find button does).
+        ahkDo(['Run, notepad.exe', 'WinWait, ahk_exe notepad.exe, , 8', 'WinActivate, ahk_exe notepad.exe', 'WinWaitActive, ahk_exe notepad.exe, , 5', 'Sleep, 300',
+          'WinActivate, Proofread', 'WinWaitActive, Proofread, , 3']);
+        if (ppw) await ppw.click('.card [data-act="find"]').catch(() => {});
+        const psLog = () => (fs.existsSync(psOut) ? fs.readFileSync(psOut, 'utf8') : '');
+        const filled = await waitFor(async () => /what=/.test(psLog()), 10000);
+        const findEv = (await ev()).filter((e) => /^done find:/.test(e)).slice(-2).join(' | ');
+        check('Find fills the stand-in PowerScribe\'s Find and Replace after another program was clicked', filled && /what=plural effusion|what=4\.4/.test(psLog()), `${psLog()} :: ${findEv}`);
+        if (ppw && !ppw.isClosed()) {
+          ahkDo(['WinActivate, ahk_exe notepad.exe', 'WinWaitActive, ahk_exe notepad.exe, , 5', 'Sleep, 200', 'WinActivate, Proofread', 'WinWaitActive, Proofread, , 3']);
+          await ppw.click('#signNow').catch(() => {});
+        }
+        const signed = await waitFor(async () => /signed\|/.test(psLog()), 10000);
+        check('Sign in the proofread window signs in the stand-in PowerScribe, after another program was clicked', signed, `${psLog()} :: ${(await ev()).filter((e) => /signcheck|proof/.test(e)).slice(-3).join(' | ')}`);
+        try { ps.kill(); } catch (_) {}
+        try { execFileSync('taskkill', ['/F', '/IM', 'notepad.exe'], { timeout: 15000 }); } catch (_) {}
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL().includes('proofread')).forEach((w) => w.close()));
 
         // The one-liner's chart bin and the prior checklist, on the hub's
         // toolbar (the helper says what it shows over /ui). Nothing is

@@ -955,8 +955,11 @@ published work.
   true` in the `/proofread` JSON) has a Sign now button (and S): the hub
   closes the window and queues `proof:sign:<seq>`; `SignFromWindow()`
   brings PowerScribe up and `SignPass("button")` signs it as it is (no
-  second check). Not on a manual proofread, so it can never sign by
-  accident.
+  second check). **On every proofread of a PowerScribe report too**
+  (owner, 2026-12-18: "if I'm happy with it, click Sign from that window"):
+  `IsPowerScribe(src)` sets `sign`, the button is **Sign** in the window's
+  top bar (S), and the held-sign line keeps its own wording. A proofread of
+  text from anywhere else has no Sign.
   **Severity** (owner, 2026-12-07): every flag carries `severity` major
   (changes what a reader understands) or minor (spelling, grammar, small
   word); the window tags them ("Changes meaning" / "Minor"), lists major
@@ -985,6 +988,17 @@ published work.
   now ends its select-all with Ctrl+Home like the sign check (dictating
   over a selected report replaced it), and its API errors are a toast,
   never a MsgBox. Not confirmed on the workstation yet.
+  **Second pass** (owner, 2026-12-18, still seen): `ActivateWindow(hwnd,
+  exact)` for Find and Sign accepts only the report's own window (any
+  PowerScribe window counted before, so a floating PowerScribe window could
+  take Ctrl+H or F12 and nothing happened), un-minimises it, then
+  SwitchToThisWindow. Each step is logged to Status (`find:opened:<try>`,
+  `find:no-front:<exe/class in front>`, `find:no-dialog:...`,
+  `find:no-box`, `signcheck:no-front:...`; never a window title, which can
+  name the patient), so the next failure says where it stopped. The Windows
+  e2e now runs it for real: a stand-in PowerScribe (AHK, Ctrl+H opens a
+  "Find and Replace", F12 writes "signed"), proofread from it, Notepad
+  clicked, then Find and Sign from the window.
 - **Add prior / Add chart text copy for you** (`CaptureText`): Ctrl+C in the
   window you are in (Sectra has no right-click Copy, but Ctrl+C works),
   else what was already copied; the clipboard is put back. CaptureMode
