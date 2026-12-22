@@ -750,7 +750,9 @@ SignFromWindow() {
         JsToast("Could not bring PowerScribe to the front. Click in it and press F12.")
         return
     }
-    if (!WinActive("ahk_exe Nuance.PowerScribe360.exe")) {
+    ; Only the report's own window: a key sent anywhere else signs nothing.
+    if (!WinActive("ahk_id " . target)) {
+        try HubRequest("POST", "/done?action=signcheck:no-front:" . FrontWindowInfo(), 400)
         Notify("Not signed: PowerScribe is not in front. Press F12 in it.", 4000)
         return
     }
