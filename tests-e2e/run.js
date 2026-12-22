@@ -603,7 +603,9 @@ async function waitFor(fn, ms, step = 200) {
       await lw.waitForSelector('#edTitle', { timeout: 4000 }).catch(() => {});
       await lw.fill('#edTitle', 'Thyroid nodule pearls');
       await lw.fill('#edText', '- **TR5**: FNA at 1 cm');
-      await sleep(900);
+      // Saved 450 ms after typing stops; wait for it rather than a fixed pause.
+      await waitFor(async () => refIndex().some((r) => r.title === 'Thyroid nodule pearls'), 5000);
+      await sleep(300);
       const nn = refIndex().find((r) => r.title === 'Thyroid nodule pearls');
       const mj = JSON.parse(fs.readFileSync(path.join(userData, 'menu.json'), 'utf8'));
       const us = (mj.categories.find((c) => c.id === 'gallery').items.find((x) => x.name === 'Neuro') || { items: [] }).items;
