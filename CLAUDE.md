@@ -1171,3 +1171,16 @@ your working-out — tool calls, diffs, reasoning. He should not have to read it
 know what happened. The wrap is the part he actually reads, so it has to be in
 plain language, honest about what was and wasn't verified, and scannable.
 <!-- END wrap-skill -->
+
+## Checking your work, principles and automatic review
+
+- **Check your work:** run the `verify` skill (`.claude/skills/verify/`) before
+  handing over. It is the "Before handing over" list above plus looking at the
+  screenshots and the Windows job.
+- **Principles:** `docs/PRODUCT.md` (what the app is for), `docs/DESIGN.md`
+  (how it should look and behave) and `docs/SECURITY.md` (threat model; the
+  root `SECURITY.md` stays the IT-facing account). Read the relevant one
+  before product, UI or safety work.
+- **Automatic review:** `.github/workflows/claude-review.yml` reviews every PR;
+  `claude.yml` answers `@claude` in PR comments. Both need the
+  `CLAUDE_CODE_OAUTH_TOKEN` repo secret and skip or fail without it.
